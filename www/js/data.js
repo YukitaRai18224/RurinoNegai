@@ -10,15 +10,21 @@ const KEY_TOWNS = ['festival', 'ghost', 'amusement'];
 // gates: 문 위치(x,y 타일), dir: 문에서 나올 때 서는 방향
 const REGIONS = {
   rain: {
-    name: '비가 내리는 마을', icon: '☔', w: 60, h: 42, stars: 25,
-    ground: ['#6f8fa3', '#6a8a9e'], path: '#8aa6b6', decor: ['🌳', '🌲', '🏠', '🪨', '🌷'], density: 0.10,
-    ambient: 'rain', start: [30, 21],
+    name: '비가 내리는 마을', icon: '☔', w: 80, h: 120, stars: 25,
+    // 구역 4개(각 40x40). 중앙 광장 위에 북쪽 산, 아래쪽에 서남쪽 해변가·동남쪽 주거 지역. 구역 밖은 갈 수 없는 빈 공간.
+    zones: [
+      { id: 'plaza',       name: '중앙 광장',        x: 20, y: 40,  w: 40, h: 40, ground: ['#8d9fae', '#899bab'], path: '#b4c2cc', decor: ['🌳', '🏮', '🌷', '🪨'], density: 0.04, border: '🌲', stars: 5 },
+      { id: 'mountain',    name: '북쪽 산',          x: 20, y: 0,   w: 40, h: 40, ground: ['#7c8f7a', '#778a75'], path: '#a3b39f', decor: ['⛰️', '🌲', '🪨', '🌲'], density: 0.17, border: '⛰️', stars: 7 },
+      { id: 'residential', name: '동남쪽 주거 지역', x: 40, y: 80,  w: 40, h: 40, ground: ['#7fa08c', '#7a9b87'], path: '#a9c3b3', decor: ['🏠', '🏡', '🌷', '🌳'], density: 0.10, border: '🌳', stars: 6 },
+      { id: 'beach',       name: '서남쪽 해변가',    x: 0,  y: 80,  w: 40, h: 40, ground: ['#d9c9a2', '#d4c49d'], path: '#ecdfbf', decor: ['🌴', '🐚', '⛱️', '🪨'], density: 0.06, border: '🌴', water: 9, stars: 7 },
+    ],
+    ambient: 'rain', start: [40, 60],
     gates: [
-      { to: 'cats',      x: 3,  y: 20, dir: [1, 0] },
-      { to: 'festival',  x: 18, y: 2,  dir: [0, 1] },
-      { to: 'ghost',     x: 41, y: 2,  dir: [0, 1] },
-      { to: 'amusement', x: 56, y: 20, dir: [-1, 0] },
-      { to: 'sky',       x: 30, y: 38, dir: [0, -1] },
+      { to: 'cats',      x: 22, y: 60,  dir: [1, 0] },    // 중앙 광장 서쪽
+      { to: 'festival',  x: 57, y: 60,  dir: [-1, 0] },   // 중앙 광장 동쪽
+      { to: 'ghost',     x: 22, y: 25,  dir: [1, 0] },    // 북쪽 산 서쪽
+      { to: 'sky',       x: 40, y: 3,   dir: [0, 1] },    // 북쪽 산 꼭대기
+      { to: 'amusement', x: 77, y: 100, dir: [-1, 0] },   // 주거 지역 동쪽 끝
     ],
   },
   cats: {

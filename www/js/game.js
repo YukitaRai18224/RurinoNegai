@@ -47,20 +47,33 @@ const mapCache = {};
 function buildRegion(id) {
   if (mapCache[id]) return mapCache[id];
   const def = REGIONS[id], { w, h } = def, rnd = mulberry32(hashStr(id));
+  // 구역(zone): def.zones 가 있으면 구역별로 지형/장식/별 수를 따로 정함. 구역 밖은 갈 수 없는 빈 공간.
+  const zones = def.zones || [{ id: 'all', name: null, x: 0, y: 0, w, h, ground: def.ground, path: def.path, decor: def.decor, density: def.density, stars: def.stars }];
+  const zoneOf = Array.from({ length: h }, () => Array(w).fill(-1));
+  zones.forEach((z, zi) => { for (let y = z.y; y < z.y + z.h; y++) for (let x = z.x; x < z.x + z.w; x++) zoneOf[y][x] = zi; });
+  const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h && zoneOf[y][x] >= 0;
+  const isBorder = (x, y) => inside(x, y) && !(inside(x + 1, y) && inside(x - 1, y) && inside(x, y + 1) && inside(x, y - 1));
+  const isWater = (x, y) => { const z = zones[zoneOf[y][x]]; return !!(z && z.water && x < z.x + z.water); };
+
   const solid = Array.from({ length: h }, () => Array(w).fill(false));
   const deco = Array.from({ length: h }, () => Array(w).fill(null));
   const path = Array.from({ length: h }, () => Array(w).fill(false));
+  const bd = Array.from({ length: h }, () => Array(w).fill(false));
   const pick = arr => arr[Math.floor(rnd() * arr.length)];
 
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const border = x === 0 || y === 0 || x === w - 1 || y === h - 1;
-    if (border || rnd() < def.density) { solid[y][x] = true; deco[y][x] = border ? def.decor[0] : pick(def.decor); }
+    const zi = zoneOf[y][x];
+    if (zi < 0) { solid[y][x] = true; continue; }
+    const z = zones[zi], b = isBorder(x, y); bd[y][x] = b;
+    if (isWater(x, y)) { solid[y][x] = true; continue; }
+    if (b || rnd() < z.density) { solid[y][x] = true; deco[y][x] = b ? (z.border || z.decor[0]) : pick(z.decor); }
   }
 
   const spawn = def.start || [Math.floor(w / 2), Math.floor(h / 2)];
   const gates = def.gates.map(g => ({ ...g, spawn: [g.x + g.dir[0], g.y + g.dir[1]] }));
-  const carve = (x, y) => { if (x > 0 && y > 0 && x < w - 1 && y < h - 1) { solid[y][x] = false; deco[y][x] = null; } };
-  const carvePath = (x, y) => { carve(x, y); if (x > 0 && y > 0 && x < w - 1 && y < h - 1) path[y][x] = true; };
+  const canCarve = (x, y) => inside(x, y) && !bd[y][x] && !isWater(x, y);
+  const carve = (x, y) => { if (canCarve(x, y)) { solid[y][x] = false; deco[y][x] = null; } };
+  const carvePath = (x, y) => { carve(x, y); if (canCarve(x, y)) path[y][x] = true; };
 
   const hub = spawn[0] === Math.floor(w / 2) ? spawn : [Math.floor(w / 2), Math.floor(h / 2)];
   const route = (ax, ay, bx, by) => {  // L자 길 (폭 1)
@@ -74,6 +87,7 @@ function buildRegion(id) {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) carve(g.x + dx, g.y + dy);
     route(g.spawn[0], g.spawn[1], hub[0], hub[1]);
   }
+  if (def.zones) for (const z of zones) route(z.x + (z.w >> 1), z.y + (z.h >> 1), hub[0], hub[1]);   // 모든 구역이 중앙과 이어지게
 
   // 길을 따라 이동 가능한 타일만 별 후보로 (flood fill)
   const seen = Array.from({ length: h }, () => Array(w).fill(false));
@@ -90,13 +104,17 @@ function buildRegion(id) {
     !gates.some(g => Math.abs(g.x - x) + Math.abs(g.y - y) < 3) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) > 1);
   for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
   const stars = [];
-  for (let minD = 5; stars.length < def.stars && minD >= 0; minD--) {   // 간격을 점점 완화
-    for (const c of cand) {
-      if (stars.length >= def.stars) break;
-      if (stars.some(s => s.x === c[0] && s.y === c[1])) continue;
-      if (stars.every(s => Math.abs(s.x - c[0]) + Math.abs(s.y - c[1]) >= minD)) stars.push({ x: c[0], y: c[1] });
+  zones.forEach((z, zi) => {                        // 구역별로 별 배치 (간격을 점점 완화)
+    const zc = cand.filter(([x, y]) => zoneOf[y][x] === zi), mine = [];
+    for (let minD = 5; mine.length < z.stars && minD >= 0; minD--) {
+      for (const c of zc) {
+        if (mine.length >= z.stars) break;
+        if (mine.some(s => s.x === c[0] && s.y === c[1])) continue;
+        if (mine.every(s => Math.abs(s.x - c[0]) + Math.abs(s.y - c[1]) >= minD)) mine.push({ x: c[0], y: c[1] });
+      }
     }
-  }
+    stars.push(...mine);
+  });
 
   // NPC 배치: 별과 같은 난수를 쓰지 않아 별 위치에 영향 없음. 도달 가능한 타일에만 놓음.
   const nr = mulberry32(hashStr(id + 'npc')), npcs = [];
@@ -105,42 +123,70 @@ function buildRegion(id) {
     gates.every(g => Math.abs(g.x - x) + Math.abs(g.y - y) >= 3) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) > 2);
   for (let i = npcCand.length - 1; i > 0; i--) { const j = Math.floor(nr() * (i + 1)); [npcCand[i], npcCand[j]] = [npcCand[j], npcCand[i]]; }
   for (const nid of NPC_ORDER.filter(n => NPCS[n].region === id)) {
+    const nz = NPCS[nid].zone ? zones.findIndex(z => z.id === NPCS[nid].zone) : -1;
+    const inZ = c => nz < 0 || zoneOf[c[1]][c[0]] === nz;
+    const spaced = c => npcs.every(n => Math.abs(n.x - c[0]) + Math.abs(n.y - c[1]) >= 4);
     let pos;
     if (NPCS[nid].near === 'hub') {   // 촌장: 시작 지점 근처
-      pos = reach.filter(([x, y]) => !taken.has(x + ',' + y) && !path[y][x] && Math.abs(hub[0] - x) + Math.abs(hub[1] - y) >= 3)
+      pos = reach.filter(c => inZ(c) && !taken.has(c[0] + ',' + c[1]) && !path[c[1]][c[0]] && Math.abs(hub[0] - c[0]) + Math.abs(hub[1] - c[1]) >= 3)
         .sort((a, b) => (Math.abs(hub[0] - a[0]) + Math.abs(hub[1] - a[1])) - (Math.abs(hub[0] - b[0]) + Math.abs(hub[1] - b[1])))[0];
+    } else if (NPCS[nid].shore) {     // 물가(구역의 가장 서쪽)
+      pos = npcCand.filter(inZ).sort((a, b) => a[0] - b[0]).find(spaced);
     } else {
-      pos = npcCand.find(([x, y]) => npcs.every(n => Math.abs(n.x - x) + Math.abs(n.y - y) >= 4));
+      pos = npcCand.find(c => inZ(c) && spaced(c));
     }
-    pos = pos || npcCand.pop();
+    pos = pos || npcCand.filter(inZ).pop() || npcCand.pop();
     if (pos) { npcs.push({ id: nid, x: pos[0], y: pos[1] }); taken.add(pos[0] + ',' + pos[1]); }
   }
 
-  // 과일 나무: 별/NPC와 다른 난수 사용(기존 배치 불변). 가능하면 4종류가 모두 나오게 순환 배정
+  // 과일 나무: 별/NPC와 다른 난수 사용(기존 배치 불변). 구역마다 고르게, 4종류가 순환 배정
   const frr = mulberry32(hashStr(id + 'fruit')), fruits = [];
   const fCand = reach.filter(([x, y]) => !taken.has(x + ',' + y) && gates.every(g => Math.abs(g.x - x) + Math.abs(g.y - y) >= 3) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) > 2);
   for (let i = fCand.length - 1; i > 0; i--) { const j = Math.floor(frr() * (i + 1)); [fCand[i], fCand[j]] = [fCand[j], fCand[i]]; }
-  const off = Math.floor(frr() * FRUIT_ORDER.length);
-  for (const c of fCand) {
-    if (fruits.length >= (FRUIT_SPOTS[id] || 0)) break;
-    if (fruits.every(f => Math.abs(f.x - c[0]) + Math.abs(f.y - c[1]) >= 4)) { fruits.push({ x: c[0], y: c[1], fruit: FRUIT_ORDER[(off + fruits.length) % FRUIT_ORDER.length] }); taken.add(c[0] + ',' + c[1]); }
-  }
+  const off = Math.floor(frr() * FRUIT_ORDER.length), fTotal = FRUIT_SPOTS[id] || 0, fPer = Math.ceil(fTotal / zones.length);
+  zones.forEach((z, zi) => {
+    let n = 0;
+    for (const c of fCand) {
+      if (fruits.length >= fTotal || n >= fPer) break;
+      if (zoneOf[c[1]][c[0]] !== zi) continue;
+      if (fruits.every(f => Math.abs(f.x - c[0]) + Math.abs(f.y - c[1]) >= 4)) { fruits.push({ x: c[0], y: c[1], fruit: FRUIT_ORDER[(off + fruits.length) % FRUIT_ORDER.length] }); taken.add(c[0] + ',' + c[1]); n++; }
+    }
+  });
 
-  // 정적 레이어(바닥/장식)를 미리 그려둠
-  const cv = document.createElement('canvas'); cv.width = w * TILE; cv.height = h * TILE;
-  const c = cv.getContext('2d');
+  // 바닥 색 / 잔무늬 (그릴 때 보이는 타일만 그림)
   const gr = mulberry32(hashStr(id + 'g'));
+  const gcol = Array.from({ length: h }, () => Array(w).fill(null)), speck = Array.from({ length: h }, () => Array(w).fill(null));
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    c.fillStyle = path[y][x] ? def.path : def.ground[(x + y) % 2];
-    c.fillRect(x * TILE, y * TILE, TILE, TILE);
-    if (!path[y][x] && gr() < 0.12) { c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(x * TILE + gr() * 30, y * TILE + gr() * 30, 6, 3); }
+    const zi = zoneOf[y][x]; if (zi < 0) continue;
+    const z = zones[zi];
+    gcol[y][x] = isWater(x, y) ? ['#4f93c6', '#4a8cc0'][(x + y) % 2] : path[y][x] ? z.path : z.ground[(x + y) % 2];
+    if (!path[y][x] && gr() < 0.12) speck[y][x] = [gr() * 30, gr() * 30];
   }
-  c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `${TILE * 0.85}px serif`;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (deco[y][x]) {
-    c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(x * TILE + TILE / 2, y * TILE + TILE * 0.82, TILE * 0.32, TILE * 0.12, 0, 0, 7); c.fill();
-    c.fillStyle = '#000'; c.fillText(deco[y][x], x * TILE + TILE / 2, y * TILE + TILE / 2);
+  return (mapCache[id] = { def, w, h, solid, deco, gcol, speck, zoneOf, zones, stars, gates, npcs, fruits, spawn });
+}
+
+// 이모지 스프라이트 캐시 (매 프레임 fillText 하지 않도록)
+const spriteCache = {};
+function emojiSprite(e) {
+  if (spriteCache[e]) return spriteCache[e];
+  const S = TILE * 2, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${S * 0.85}px serif`;
+  g.fillText(e, S / 2, S / 2 + 2); return (spriteCache[e] = c);
+}
+function drawMap(vx, vy, vw, vh) {
+  const x0 = Math.max(0, Math.floor(vx / TILE)), x1 = Math.min(map.w - 1, Math.floor((vx + vw) / TILE));
+  const y0 = Math.max(0, Math.floor(vy / TILE)), y1 = Math.min(map.h - 1, Math.floor((vy + vh) / TILE));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const col = map.gcol[y][x]; if (!col) continue;
+    ctx.fillStyle = col; ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+    const sp = map.speck[y][x];
+    if (sp) { ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(x * TILE + sp[0], y * TILE + sp[1], 6, 3); }
   }
-  return (mapCache[id] = { def, w, h, solid, stars, gates, npcs, fruits, spawn, layer: cv });
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const e = map.deco[y][x]; if (!e) continue;
+    ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(x * TILE + TILE / 2, y * TILE + TILE * 0.82, TILE * 0.32, TILE * 0.12, 0, 0, 7); ctx.fill();
+    ctx.drawImage(emojiSprite(e), x * TILE, y * TILE, TILE, TILE);
+  }
 }
 
 // ---------- 게임 상태 ----------
@@ -149,12 +195,20 @@ let region, map, player, camera = { x: 0, y: 0 }, fade = 0, fadeDir = 0, fadeCb 
 let particles = [], paused = false, time = 0, gateMsgAt = 0;
 const keys = {};
 
+let curZone = -1;
+const zoneIndexAt = (px, py) => { const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE); return map.zoneOf[ty] && map.zoneOf[ty][tx] !== undefined ? map.zoneOf[ty][tx] : -1; };
+const zoneName = () => (curZone >= 0 && map.zones[curZone].name) || '';
+function trackZone() {      // 구역이 바뀌면 이름 표시
+  const zi = zoneIndexAt(player.x, player.y);
+  if (zi >= 0 && zi !== curZone) { curZone = zi; updateHud(); if (zoneName()) showBanner(zoneName()); }
+}
 function enterRegion(id, spawnTile, announce = true) {
   save.region = id; region = id; map = buildRegion(id);
   const [sx, sy] = spawnTile || map.spawn;
   player = { x: (sx + 0.5) * TILE, y: (sy + 0.5) * TILE, face: [0, 1], walk: 0 };
+  curZone = zoneIndexAt(player.x, player.y);
   initParticles(); persist(); updateHud(); nearNpc = null; nearFruit = null;
-  if (announce) showBanner(`${map.def.icon} ${map.def.name}`);
+  if (announce) showBanner(`${map.def.icon} ${map.def.name}` + (zoneName() ? ` · ${zoneName()}` : ''));
   if (REGION_INTRO[id] && !save.seen[id]) showNarration(id);
 }
 function travel(gate) {
@@ -220,7 +274,7 @@ function showBanner(msg) { const b = $('banner'); b.textContent = msg; b.classLi
 function updateHud() {
   const t = totalStars();
   $('total-stars').textContent = t;
-  $('hud-region').textContent = `${map.def.icon} ${map.def.name}  ⭐ ${regionStars(region)}/${map.def.stars}`;
+  $('hud-region').textContent = `${map.def.icon} ${map.def.name}${zoneName() ? ' · ' + zoneName() : ''}  ⭐ ${regionStars(region)}/${map.def.stars}`;
   const goals = [[CAT_UNLOCK_STARS, '고양이들의 마을'], ...KEY_THRESHOLDS.map(k => [k, '열쇠']), [SKY_UNLOCK_STARS, '하늘의 성']];
   const next = goals.find(([n]) => t < n);
   $('hud-next').textContent = next ? `다음 보상: ${next[1]} (별 ${next[0]}개)` : '모든 보상을 받았어요!';
@@ -329,7 +383,7 @@ function update(dt) {
     if (!blocked(nx, player.y)) player.x = nx;
     if (!blocked(player.x, ny)) player.y = ny;
   }
-  collectStars(); checkGates(); updateNearNpc(); updateBuffHud();
+  collectStars(); checkGates(); updateNearNpc(); updateBuffHud(); trackZone();
 }
 
 // ---------- 분위기 파티클 ----------
@@ -387,7 +441,7 @@ function render() {
   const cy = mh <= H ? (mh - H) / 2 : Math.max(0, Math.min(mh - H, player.y * z - H / 2));
   ctx.fillStyle = '#0d1020'; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.translate(-cx, -cy); ctx.scale(z, z);
-  ctx.drawImage(map.layer, 0, 0);
+  drawMap(cx / z, cy / z, W / z, H / z);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
   // 문
