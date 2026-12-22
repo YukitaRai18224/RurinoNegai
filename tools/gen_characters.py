@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""임시 SD 캐릭터 이미지 생성기 (256x256, 1:1, 투명 배경).
+실제 일러스트가 나오면 www/assets/characters/<id>.png 를 같은 이름으로 덮어쓰면 됩니다.
+사용: python3 tools/gen_characters.py
+"""
+from PIL import Image, ImageDraw
+import os, math
+
+S, OUT = 1024, 256
+OL = (58, 42, 58, 255)
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEST = os.path.join(HERE, '..', 'www', 'assets', 'characters')
+
+def rgb(h, a=255):
+    h = h.lstrip('#'); return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
+
+class Pen:
+    def __init__(s):
+        s.im = Image.new('RGBA', (S, S), (0, 0, 0, 0)); s.d = ImageDraw.Draw(s.im)
+    def ell(s, box, fill, w=14): s.d.ellipse(box, fill=rgb(fill) if isinstance(fill, str) else fill, outline=OL, width=w)
+    def poly(s, pts, fill, w=14):
+        s.d.polygon(pts, fill=rgb(fill)); s.d.line(pts + [pts[0]], fill=OL, width=w, joint='curve')
+    def rr(s, box, r, fill, w=14): s.d.rounded_rectangle(box, r, fill=rgb(fill), outline=OL, width=w)
+    def alpha_ell(s, box, col, a):
+        o = Image.new('RGBA', (S, S), (0, 0, 0, 0)); ImageDraw.Draw(o).ellipse(box, fill=rgb(col, a)); s.im.alpha_composite(o)
+
+def circle(p, c, r, fill, w=14): p.ell([c[0]-r, c[1]-r, c[0]+r, c[1]+r], fill, w)
+
+# ---- 공통 부품 ----
+def back_hair(p, c, style):
+    p.ell([162, 100, 862, 740], c)                       # 머리 실루엣
+    if style == 'long':
+        p.rr([170, 400, 854, 880], 120, c)               # 긴 머리
+    if style == 'bob':                                   # 단발
+        p.rr([162, 300, 862, 700], 110, c)
+    if style == 'medium':                                # 미디엄
+        p.rr([166, 360, 858, 770], 120, c)
+    if style == 'perm':                                  # 파마: 머리 둘레에 말린 덩어리
+        for x, y, r in ((170, 330, 105), (200, 500, 100), (230, 650, 90), (854, 330, 105), (824, 500, 100), (794, 650, 90), (330, 130, 100), (512, 100, 100), (694, 130, 100)):
+            circle(p, (x, y), r, c)
+    if style == 'tails':                                 # 양갈래
+        p.rr([90, 380, 250, 860], 80, c); p.rr([774, 380, 934, 860], 80, c)
+    if style == 'twin':
+        circle(p, (210, 190), 120, c); circle(p, (814, 190), 120, c)
+        p.rr([120, 420, 260, 840], 60, c); p.rr([764, 420, 904, 840], 60, c)
+
+def body(p, outfit, skin, legs=True):
+    if legs:
+        p.ell([392, 890, 512, 960], skin); p.ell([512, 890, 632, 960], skin)
+    p.rr([380, 690, 644, 900], 70, outfit)
+    p.ell([300, 730, 400, 830], skin); p.ell([624, 730, 724, 830], skin)   # 손
+
+def face(p, skin, eye, brow=None, glasses=False, cool=False, shy=False):
+    p.ell([222, 230, 802, 710], skin)
+    p.alpha_ell([290, 550, 380, 610], '#ff7a90', 150); p.alpha_ell([644, 550, 734, 610], '#ff7a90', 150)
+    for cx in (400, 624):
+        p.ell([cx-46, 440, cx+46, 580], '#2a2236', 10)
+        p.ell([cx-34, 455, cx+34, 575], eye, 0)
+        p.d.ellipse([cx-22, 490, cx+22, 570], fill=(35, 28, 48, 255))
+        circle(p, (cx+14, 482), 16, '#ffffff', 0); circle(p, (cx-14, 548), 8, '#ffffff', 0)
+    p.d.arc([462, 560, 562, 640], 15, 165, fill=OL, width=11)
+    if cool:
+        for cx in (400, 624): p.d.rectangle([cx-50, 428, cx+50, 478], fill=rgb(skin)); p.d.line([(cx-50, 478), (cx+50, 478)], fill=OL, width=12)
+    if shy:
+        p.alpha_ell([270, 540, 400, 620], '#ff7a90', 120); p.alpha_ell([624, 540, 754, 620], '#ff7a90', 120)
+        p.d.line([(842, 330), (842, 380)], fill=rgb('#7ad0ff'), width=0)
+    if brow:
+        for cx in (400, 624): p.d.line([(cx-40, 410), (cx+40, 400)], fill=rgb(brow), width=14)
+    if glasses:
+        for cx in (400, 624): p.d.ellipse([cx-70, 420, cx+70, 600], outline=rgb('#3a3a5a'), width=12)
+        p.d.line([(470, 500), (554, 500)], fill=rgb('#3a3a5a'), width=12)
+
+def bangs(p, c):
+    outer = [(200, 380), (190, 230), (300, 130), (512, 100), (724, 130), (834, 230), (824, 380)]
+    zig = [(760, 310), (700, 400), (630, 310), (560, 420), (490, 310), (420, 410), (350, 310), (290, 400)]
+    p.poly(outer + zig, c)
+
+def star_clip(p, c, col):
+    circle(p, c, 40, col)
+
+# ---- 캐릭터 정의 ----
+def build(cid):
+    p = Pen(); hair = skin = eye = outfit = None
+    skin = '#ffe3c8'
+    if cid == 'ruri':
+        hair, eye, outfit = '#4f7bd9', '#6fb1ff', '#7fc4ff'
+        back_hair(p, hair, 'short'); body(p, outfit, skin); face(p, skin, eye); bangs(p, hair)
+        p.poly([(700, 200), (800, 140), (800, 270)], '#ff7aa8'); p.poly([(700, 200), (610, 140), (610, 270)], '#ff7aa8'); circle(p, (705, 205), 34, '#ff9ec0')
+    elif cid == 'chief':
+        hair, eye, outfit = '#23232e', '#8a7ab0', '#3a4a5a'; skin = '#fbe0cc'   # 20대 후반 · 검은 장발 · 쿨
+        back_hair(p, hair, 'long'); body(p, outfit, skin); p.rr([380, 780, 644, 815], 10, '#c8a45a', 10)
+        p.poly([(450, 695), (574, 695), (512, 780)], '#e8e0d0', 10)
+        face(p, skin, eye, cool=True); bangs(p, hair)
+    elif cid == 'yoru':
+        hair, eye, outfit = '#5fc88a', '#3a9a6a', '#bfe8cc'   # 10대 후반 · 초록 단발 · 차분
+        back_hair(p, hair, 'bob'); body(p, outfit, skin); p.rr([430, 700, 594, 735], 14, '#ffffff', 10)
+        face(p, skin, eye); bangs(p, hair)
+    elif cid == 'sora':
+        hair, eye, outfit = '#4aa8ff', '#2a78e0', '#ffffff'   # 10대 후반 · 파란 파마 · 하늘성 출신
+        back_hair(p, hair, 'perm'); body(p, outfit, skin); p.rr([420, 700, 604, 730], 14, '#8fd0ff', 10); face(p, skin, eye); bangs(p, hair)
+        for c, r in (((700, 190), 44), ((765, 215), 36), ((640, 215), 34)): circle(p, c, r, '#ffffff')
+    elif cid == 'yami':
+        hair, eye, outfit = '#ffd93b', '#e0902a', '#ff7a5a'   # 10대 초중반 · 노란 양갈래 · 사고뭉치
+        back_hair(p, hair, 'tails'); body(p, outfit, skin); face(p, skin, eye); bangs(p, hair)
+        circle(p, (170, 420), 30, '#ff3a5a', 10); circle(p, (854, 420), 30, '#ff3a5a', 10)
+    elif cid == 'raika':
+        hair, eye, outfit = '#ff8a2a', '#8a5a2a', '#8a6a3a'   # 20대 초반 · 주황 미디엄 · 사슴 뿔 · 소심
+        for sx in (1, -1):                                  # 사슴 뿔 (머리 뒤쪽)
+            def pt(x, y): return (512 + sx * (x - 512), y)
+            for line in ([(330, 150), (270, 90), (255, 30)], [(290, 110), (200, 90)], [(330, 150), (335, 50)]):
+                pts = [pt(*q) for q in line]
+                p.d.line(pts, fill=OL, width=44, joint='curve'); p.d.line(pts, fill=rgb('#b98a50'), width=26, joint='curve')
+        back_hair(p, hair, 'medium'); body(p, outfit, skin); p.rr([430, 700, 594, 740], 14, '#d8c090', 10)
+        face(p, skin, eye, shy=True); bangs(p, hair)
+    elif cid == 'lisa':
+        hair, eye, outfit = '#7a4ad0', '#c04aa0', '#3a2f6a'   # 보랏빛 머리 · 신비를 추구하는 소녀
+        back_hair(p, hair, 'twin'); body(p, outfit, skin)
+        for c in ((450, 790), (560, 835), (500, 760)): circle(p, c, 11, '#ffe066', 0)
+        p.rr([430, 695, 594, 740], 14, '#d8c8ff', 10)
+        face(p, skin, eye, glasses=True); bangs(p, hair)
+        p.d.line([(745, 800), (800, 900)], fill=OL, width=34); p.d.line([(745, 800), (800, 900)], fill=rgb('#8a5a2a'), width=18)   # 돋보기
+        p.d.ellipse([690, 700, 810, 820], outline=OL, width=30); p.d.ellipse([700, 710, 800, 810], fill=(200, 230, 255, 140), outline=rgb('#d8b84a'), width=12)
+        circle(p, (200, 160), 30, '#ffe066', 8)
+    elif cid == 'queen':
+        hair, eye, outfit = '#1c1c26', '#d8a030', '#f4eee0'   # 20대 초반 · 검은 단발 · 차분한 헛소리 · 하늘의 성 소속
+        p.poly([(330, 700), (694, 700), (760, 930), (264, 930)], '#2a3a6a')   # 망토
+        back_hair(p, hair, 'bob'); body(p, outfit, skin); p.rr([380, 780, 644, 815], 10, '#d8b84a', 10)
+        face(p, skin, eye, cool=True); bangs(p, hair)
+        p.poly([(380, 160), (430, 60), (470, 140), (512, 30), (554, 140), (594, 60), (644, 160)], '#ffd23a')   # 작은 왕관
+        circle(p, (512, 50), 14, '#ff4a6a', 6)
+    elif cid == 'neko':
+        hair, eye, outfit = '#f2a54a', '#4aa86a', '#ffe0b0'
+        p.d.line([(660, 860), (800, 880), (880, 760), (840, 650)], fill=OL, width=64, joint='curve'); p.d.line([(660, 860), (800, 880), (880, 760), (840, 650)], fill=rgb(hair), width=40, joint='curve')
+        p.poly([(220, 330), (190, 80), (420, 190)], hair); p.poly([(804, 330), (834, 80), (604, 190)], hair)
+        p.poly([(250, 270), (235, 150), (350, 200)], '#ff9ab0', 0); p.poly([(774, 270), (789, 150), (674, 200)], '#ff9ab0', 0)
+        back_hair(p, hair, 'short'); body(p, outfit, skin); face(p, skin, eye); bangs(p, hair)
+        circle(p, (512, 735), 26, '#ffd23a', 10)
+        for y in (590, 625):
+            p.d.line([(200, y), (290, y+10)], fill=OL, width=7); p.d.line([(824, y), (734, y+10)], fill=OL, width=7)
+    elif cid == 'blue':
+        hair, eye, outfit = '#3a8dff', '#2a6ad6', '#3a6ad6'
+        back_hair(p, hair, 'short'); body(p, outfit, skin)
+        for c in ((450, 800), (574, 830), (500, 860)): circle(p, c, 12, '#ffffff', 0)
+        face(p, skin, eye); bangs(p, hair); p.rr([190, 300, 834, 350], 14, '#ffffff', 10)
+        p.d.line([(190, 320), (120, 400)], fill=rgb('#ffffff'), width=22)
+    elif cid == 'purple':
+        hair, eye, outfit = '#9a5bd6', '#d65bd0', '#8a4ac6'
+        back_hair(p, hair, 'long'); body(p, outfit, skin); p.rr([400, 790, 624, 850], 14, '#ffd0f0', 10)
+        face(p, skin, eye); bangs(p, hair)
+        for i, (x, y) in enumerate(((700, 200), (760, 260), (800, 330))): circle(p, (x, y), 22 - i * 3, '#ffd23a', 8)
+    elif cid == 'oz':
+        hair, eye, outfit = '#6a5a7a', '#ff9a3c', '#4a3a6a'; skin = '#eae0f4'
+        back_hair(p, hair, 'short'); body(p, outfit, skin); face(p, skin, eye); bangs(p, hair)
+        p.poly([(250, 230), (780, 230), (640, 40), (560, -10), (470, 60)], '#3a2a5a')
+        p.ell([130, 180, 894, 300], '#3a2a5a'); p.rr([330, 200, 690, 250], 10, '#ff9a3c', 10)
+    elif cid == 'serene':
+        hair, eye, outfit = '#dcd2ff', '#7ad0ff', '#f4f0ff'; skin = '#e4f4ff'
+        back_hair(p, hair, 'long')
+        p.poly([(380, 760), (644, 760), (690, 940), (620, 900), (560, 960), (512, 900), (460, 960), (400, 900), (334, 940)], '#f4f0ff')
+        p.ell([300, 730, 400, 830], skin); p.ell([624, 730, 724, 830], skin)
+        face(p, skin, eye); bangs(p, hair)
+        for c, r in (((170, 560), 22), ((860, 480), 18), ((120, 340), 14)): circle(p, c, r, '#bfe9ff', 8)
+    elif cid == 'bada':
+        hair, eye, outfit = '#2ec4b6', '#1a8fd6', '#ffffff'
+        back_hair(p, hair, 'short'); body(p, outfit, skin); p.poly([(420, 700), (604, 700), (512, 810)], '#2a4a8a')
+        face(p, skin, eye); bangs(p, hair)
+        for i in range(3): p.d.arc([640 + i * 40, 160, 720 + i * 40, 240], 180, 360, fill=rgb('#ffffff'), width=16)
+    elif cid == 'mimi':
+        hair, eye, outfit = '#7be0c0', '#ff6a8a', '#ffd23a'
+        back_hair(p, hair, 'short'); body(p, outfit, skin)
+        for c in ((450, 790), (574, 820), (500, 860)): circle(p, c, 12, '#ff6a8a', 0)
+        face(p, skin, eye); bangs(p, hair)
+        p.poly([(420, 190), (604, 190), (512, -20)], '#ff6a8a'); p.d.line([(455, 130), (570, 130)], fill=rgb('#ffffff'), width=20); circle(p, (512, -10), 36, '#ffffff')
+        p.d.line([(840, 700), (880, 400)], fill=OL, width=6); circle(p, (890, 330), 78, '#ff6a8a')
+    elif cid == 'nakhwa':
+        hair, eye, outfit = '#ffc2d9', '#d6607a', '#ff9ec0'
+        back_hair(p, hair, 'long'); body(p, outfit, skin); p.rr([380, 780, 644, 840], 12, '#c0406a', 10)
+        face(p, skin, eye); bangs(p, hair)
+        for a in range(5):
+            x, y = 735 + 52 * math.cos(a * 1.2566), 215 + 52 * math.sin(a * 1.2566); circle(p, (x, y), 36, '#ffffff')
+        circle(p, (735, 215), 28, '#ffd23a', 8)
+        for x, y in ((150, 600), (880, 700), (240, 820)): p.ell([x, y, x + 34, y + 20], '#ffd0e0', 8)
+    return p.im
+
+SCALE = {'yami': 0.9}
+IDS = ['ruri', 'chief', 'yoru', 'sora', 'yami', 'raika', 'lisa', 'neko', 'blue', 'purple', 'oz', 'serene', 'bada', 'nakhwa', 'mimi', 'queen']
+if __name__ == '__main__':
+    os.makedirs(DEST, exist_ok=True)
+    for cid in IDS:
+        im = build(cid)
+        if cid in SCALE:                                    # 어린 캐릭터는 약간 작게 (발 위치 고정)
+            k = SCALE[cid]; sm = im.resize((int(S * k), int(S * k)), Image.LANCZOS); im = Image.new('RGBA', (S, S), (0, 0, 0, 0)); im.paste(sm, ((S - sm.width) // 2, S - sm.height))
+        im.resize((OUT, OUT), Image.LANCZOS).save(os.path.join(DEST, cid + '.png'))
+        print('saved', cid)

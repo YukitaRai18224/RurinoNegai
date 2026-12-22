@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>루리의 바람</title>
+<meta name="claude:search" content="루리의 바람은 2D 탑뷰 힐링 탐험 게임입니다. 방향키로 여섯 개의 마을을 돌아다니며 별과 과일을 모으고, 마을 주민(NPC)과 대화하고 선물해 호감도를 쌓습니다. 귀여운 SD 캐릭터와 파스텔 톤의 마을이 나옵니다. 별 수집·마을 해금 방식의 탐험 게임으로, 동물의 숲 같은 힐링 게임과 비슷합니다.">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div class="pill" id="hud-stars">⭐ <b id="total-stars">0</b> / 100</div>
+  <div class="pill" id="hud-region"></div>
+  <div class="pill small" id="hud-next"></div>
+  <div class="pill" id="hud-fruit"></div>
+  <div class="pill buff hidden" id="hud-buff"></div>
+  <button class="pill btn" id="btn-inv" title="가방 (I)">🎒</button>
+  <button class="pill btn" id="btn-panel" title="마을 목록">📖</button>
+</div>
+
+<div id="banner"></div>
+<div id="toast"></div>
+
+<div id="panel" class="hidden">
+  <h2>마을 목록</h2>
+  <ul id="region-list"></ul>
+  <h2>친구들</h2>
+  <ul id="friend-list"></ul>
+  <p class="hint">이동: 방향키 / WASD · 대화: Space / E · 문(포털)에 들어가면 마을 이동</p>
+  <button id="btn-reset">처음부터 다시</button>
+  <button id="btn-close">닫기</button>
+</div>
+
+<div id="inv" class="hidden">
+  <h2>🎒 가방</h2>
+  <ul id="inv-list"></ul>
+  <p class="hint">나무에서 과일을 채집해요. 먹으면 잠깐 효과가 생기고, NPC에게 대화 메뉴의 🎁로 선물할 수 있어요. (열기/닫기: I)</p>
+  <button id="inv-close">닫기</button>
+</div>
+
+<div id="modal" class="hidden">
+  <div class="box">
+    <h2>🔑 열쇠를 얻었어요!</h2>
+    <p>어느 마을의 문을 열까요?</p>
+    <div id="key-choices"></div>
+  </div>
+</div>
+
+<div id="narration" class="hidden"><div class="box"><p id="narration-text"></p><button id="narration-ok">계속</button></div></div>
+<div id="interact-hint" class="hidden"></div>
+<div id="dialog" class="hidden">
+  <img id="dlg-portrait" alt="">
+  <div class="dlg-main">
+    <div class="dlg-head"><b id="dlg-name"></b> <span id="dlg-hearts"></span> <span id="dlg-gain"></span></div>
+    <div id="dlg-text"></div>
+    <div id="dlg-choices"></div>
+  </div>
+</div>
+<button id="btn-act">💬</button>
+
+<div id="dpad">
+  <button data-k="up">▲</button>
+  <button data-k="left">◀</button>
+  <button data-k="down">▼</button>
+  <button data-k="right">▶</button>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/npcs.js"></script>
+<script src="js/fruits.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

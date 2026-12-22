@@ -1,0 +1,723 @@
+(() => {
+'use strict';
+
+const SAVE_KEY = 'rurinonegai.save.v1';
+const SPEED = 190;          // px/s
+const RADIUS = 12;          // 플레이어 충돌 반경
+
+// ---------- 이미지 자리표시자 ----------
+// assets/characters/<id>.png (1:1 SD 캐릭터). 없으면 임시 도형으로 표시합니다.
+const IMAGES = {};
+function loadImage(key, src) {
+  const img = new Image();
+  img.onload = () => { IMAGES[key] = img; };
+  img.src = src; // 없으면 조용히 무시
+}
+['ruri', ...NPC_ORDER].forEach(id => loadImage(id, `assets/characters/${id}.png`));
+
+// ---------- 유틸 ----------
+function mulberry32(a) {
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function hashStr(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+const $ = id => document.getElementById(id);
+
+// ---------- 저장 상태 ----------
+let save = loadSave();
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function loadSave() {
+  try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
+}
+function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} }   // 저장소를 못 쓰는 환경(샌드박스 등)에서도 게임은 계속 진행
+
+function regionStars(id) { return (save.collected[id] || []).length; }
+function totalStars() { return REGION_ORDER.reduce((n, id) => n + regionStars(id), 0); }
+function keysEarned() { const t = totalStars(); return KEY_THRESHOLDS.filter(k => t >= k).length; }
+function pendingKeys() { return keysEarned() - save.keyTowns.length; }
+function isOpen(id) {
+  if (id === 'rain') return true;
+  if (id === 'cats') return totalStars() >= CAT_UNLOCK_STARS;
+  if (id === 'sky') return totalStars() >= SKY_UNLOCK_STARS;
+  return save.keyTowns.includes(id);
+}
+
+// ---------- 맵 생성 ----------
+const mapCache = {};
+function buildRegion(id) {
+  if (mapCache[id]) return mapCache[id];
+  const def = REGIONS[id], { w, h } = def, rnd = mulberry32(hashStr(id));
+  // 구역(zone): def.zones 가 있으면 구역별로 지형/장식/별 수를 따로 정함. 구역 밖은 갈 수 없는 빈 공간.
+  const zones = def.zones || [{ id: 'all', name: null, x: 0, y: 0, w, h, ground: def.ground, path: def.path, decor: def.decor, density: def.density, stars: def.stars }];
+  const zoneOf = Array.from({ length: h }, () => Array(w).fill(-1));
+  zones.forEach((z, zi) => { for (let y = z.y; y < z.y + z.h; y++) for (let x = z.x; x < z.x + z.w; x++) zoneOf[y][x] = zi; });
+  const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h && zoneOf[y][x] >= 0;
+  const isBorder = (x, y) => inside(x, y) && !(inside(x + 1, y) && inside(x - 1, y) && inside(x, y + 1) && inside(x, y - 1));
+  const isWater = (x, y) => { const z = zones[zoneOf[y][x]]; return !!(z && z.water && x < z.x + z.water); };
+
+  const solid = Array.from({ length: h }, () => Array(w).fill(false));
+  const deco = Array.from({ length: h }, () => Array(w).fill(null));
+  const path = Array.from({ length: h }, () => Array(w).fill(false));
+  const bd = Array.from({ length: h }, () => Array(w).fill(false));
+  const pick = arr => arr[Math.floor(rnd() * arr.length)];
+
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const zi = zoneOf[y][x];
+    if (zi < 0) { solid[y][x] = true; continue; }
+    const z = zones[zi], b = isBorder(x, y); bd[y][x] = b;
+    if (isWater(x, y)) { solid[y][x] = true; continue; }
+    if (b || rnd() < z.density) { solid[y][x] = true; deco[y][x] = b ? (z.border || z.decor[0]) : pick(z.decor); }
+  }
+
+  const spawn = def.start || [Math.floor(w / 2), Math.floor(h / 2)];
+  const gates = def.gates.map(g => ({ ...g, spawn: [g.x + g.dir[0], g.y + g.dir[1]] }));
+  const canCarve = (x, y) => inside(x, y) && !bd[y][x] && !isWater(x, y);
+  const carve = (x, y) => { if (canCarve(x, y)) { solid[y][x] = false; deco[y][x] = null; } };
+  const carvePath = (x, y) => { carve(x, y); if (canCarve(x, y)) path[y][x] = true; };
+
+  const hub = spawn[0] === Math.floor(w / 2) ? spawn : [Math.floor(w / 2), Math.floor(h / 2)];
+  const route = (ax, ay, bx, by) => {  // L자 길 (폭 1)
+    let x = ax, y = ay;
+    while (x !== bx) { carvePath(x, y); x += Math.sign(bx - x); }
+    while (y !== by) { carvePath(x, y); y += Math.sign(by - y); }
+    carvePath(x, y);
+  };
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) carvePath(spawn[0] + dx, spawn[1] + dy);
+  for (const g of gates) {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) carve(g.x + dx, g.y + dy);
+    route(g.spawn[0], g.spawn[1], hub[0], hub[1]);
+  }
+  if (def.zones) for (const z of zones) route(z.x + (z.w >> 1), z.y + (z.h >> 1), hub[0], hub[1]);   // 모든 구역이 중앙과 이어지게
+
+  // 길을 따라 이동 가능한 타일만 별 후보로 (flood fill)
+  const seen = Array.from({ length: h }, () => Array(w).fill(false));
+  const stack = [hub], reach = [];
+  seen[hub[1]][hub[0]] = true;
+  while (stack.length) {
+    const [x, y] = stack.pop(); reach.push([x, y]);
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < w && ny < h && !solid[ny][nx] && !seen[ny][nx]) { seen[ny][nx] = true; stack.push([nx, ny]); }
+    }
+  }
+  const cand = reach.filter(([x, y]) =>
+    !gates.some(g => Math.abs(g.x - x) + Math.abs(g.y - y) < 3) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) > 1);
+  for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
+  const stars = [];
+  zones.forEach((z, zi) => {                        // 구역별로 별 배치 (간격을 점점 완화)
+    const zc = cand.filter(([x, y]) => zoneOf[y][x] === zi), mine = [];
+    for (let minD = 5; mine.length < z.stars && minD >= 0; minD--) {
+      for (const c of zc) {
+        if (mine.length >= z.stars) break;
+        if (mine.some(s => s.x === c[0] && s.y === c[1])) continue;
+        if (mine.every(s => Math.abs(s.x - c[0]) + Math.abs(s.y - c[1]) >= minD)) mine.push({ x: c[0], y: c[1] });
+      }
+    }
+    stars.push(...mine);
+  });
+
+  // NPC 배치: 별과 같은 난수를 쓰지 않아 별 위치에 영향 없음. 도달 가능한 타일에만 놓음.
+  const nr = mulberry32(hashStr(id + 'npc')), npcs = [];
+  const taken = new Set(stars.map(s => s.x + ',' + s.y));
+  const npcCand = reach.filter(([x, y]) => !taken.has(x + ',' + y) && !path[y][x] &&
+    gates.every(g => Math.abs(g.x - x) + Math.abs(g.y - y) >= 3) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) > 2);
+  for (let i = npcCand.length - 1; i > 0; i--) { const j = Math.floor(nr() * (i + 1)); [npcCand[i], npcCand[j]] = [npcCand[j], npcCand[i]]; }
+  for (const nid of NPC_ORDER.filter(n => NPCS[n].region === id)) {
+    const nz = NPCS[nid].zone ? zones.findIndex(z => z.id === NPCS[nid].zone) : -1;
+    const inZ = c => nz < 0 || zoneOf[c[1]][c[0]] === nz;
+    const spaced = c => npcs.every(n => Math.abs(n.x - c[0]) + Math.abs(n.y - c[1]) >= 4);
+    let pos;
+    if (NPCS[nid].near === 'hub') {   // 촌장: 시작 지점 근처
+      pos = reach.filter(c => inZ(c) && !taken.has(c[0] + ',' + c[1]) && !path[c[1]][c[0]] && Math.abs(hub[0] - c[0]) + Math.abs(hub[1] - c[1]) >= 3)
+        .sort((a, b) => (Math.abs(hub[0] - a[0]) + Math.abs(hub[1] - a[1])) - (Math.abs(hub[0] - b[0]) + Math.abs(hub[1] - b[1])))[0];
+    } else if (NPCS[nid].shore) {     // 물가(구역의 가장 서쪽)
+      pos = npcCand.filter(inZ).sort((a, b) => a[0] - b[0]).find(spaced);
+    } else {
+      pos = npcCand.find(c => inZ(c) && spaced(c));
+    }
+    pos = pos || npcCand.filter(inZ).pop() || npcCand.pop();
+    if (pos) { npcs.push({ id: nid, x: pos[0], y: pos[1] }); taken.add(pos[0] + ',' + pos[1]); }
+  }
+
+  // 과일 나무: 별/NPC와 다른 난수 사용(기존 배치 불변). 구역마다 고르게, 4종류가 순환 배정
+  const frr = mulberry32(hashStr(id + 'fruit')), fruits = [];
+  const fCand = reach.filter(([x, y]) => !taken.has(x + ',' + y) && gates.every(g => Math.abs(g.x - x) + Math.abs(g.y - y) >= 3) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) > 2);
+  for (let i = fCand.length - 1; i > 0; i--) { const j = Math.floor(frr() * (i + 1)); [fCand[i], fCand[j]] = [fCand[j], fCand[i]]; }
+  const off = Math.floor(frr() * FRUIT_ORDER.length), fTotal = FRUIT_SPOTS[id] || 0, fPer = Math.ceil(fTotal / zones.length);
+  zones.forEach((z, zi) => {
+    let n = 0;
+    for (const c of fCand) {
+      if (fruits.length >= fTotal || n >= fPer) break;
+      if (zoneOf[c[1]][c[0]] !== zi) continue;
+      if (fruits.every(f => Math.abs(f.x - c[0]) + Math.abs(f.y - c[1]) >= 4)) { fruits.push({ x: c[0], y: c[1], fruit: FRUIT_ORDER[(off + fruits.length) % FRUIT_ORDER.length] }); taken.add(c[0] + ',' + c[1]); n++; }
+    }
+  });
+
+  // 바닥 색 / 잔무늬 (그릴 때 보이는 타일만 그림)
+  const gr = mulberry32(hashStr(id + 'g'));
+  const gcol = Array.from({ length: h }, () => Array(w).fill(null)), speck = Array.from({ length: h }, () => Array(w).fill(null));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const zi = zoneOf[y][x]; if (zi < 0) continue;
+    const z = zones[zi];
+    gcol[y][x] = isWater(x, y) ? ['#4f93c6', '#4a8cc0'][(x + y) % 2] : path[y][x] ? z.path : z.ground[(x + y) % 2];
+    if (!path[y][x] && gr() < 0.12) speck[y][x] = [gr() * 30, gr() * 30];
+  }
+  return (mapCache[id] = { def, w, h, solid, deco, gcol, speck, zoneOf, zones, stars, gates, npcs, fruits, spawn });
+}
+
+// 이모지 스프라이트 캐시 (매 프레임 fillText 하지 않도록)
+const spriteCache = {};
+function emojiSprite(e) {
+  if (spriteCache[e]) return spriteCache[e];
+  const S = TILE * 2, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${S * 0.85}px serif`;
+  g.fillText(e, S / 2, S / 2 + 2); return (spriteCache[e] = c);
+}
+function drawMap(vx, vy, vw, vh) {
+  const x0 = Math.max(0, Math.floor(vx / TILE)), x1 = Math.min(map.w - 1, Math.floor((vx + vw) / TILE));
+  const y0 = Math.max(0, Math.floor(vy / TILE)), y1 = Math.min(map.h - 1, Math.floor((vy + vh) / TILE));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const col = map.gcol[y][x]; if (!col) continue;
+    ctx.fillStyle = col; ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+    const sp = map.speck[y][x];
+    if (sp) { ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(x * TILE + sp[0], y * TILE + sp[1], 6, 3); }
+  }
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const e = map.deco[y][x]; if (!e) continue;
+    ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(x * TILE + TILE / 2, y * TILE + TILE * 0.82, TILE * 0.32, TILE * 0.12, 0, 0, 7); ctx.fill();
+    ctx.drawImage(emojiSprite(e), x * TILE, y * TILE, TILE, TILE);
+  }
+}
+
+// ---------- 게임 상태 ----------
+const canvas = $('game'), ctx = canvas.getContext('2d');
+let region, map, player, camera = { x: 0, y: 0 }, fade = 0, fadeDir = 0, fadeCb = null;
+let particles = [], paused = false, time = 0, gateMsgAt = 0;
+const keys = {};
+
+let curZone = -1;
+const zoneIndexAt = (px, py) => { const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE); return map.zoneOf[ty] && map.zoneOf[ty][tx] !== undefined ? map.zoneOf[ty][tx] : -1; };
+const zoneName = () => (curZone >= 0 && map.zones[curZone].name) || '';
+function trackZone() {      // 구역이 바뀌면 이름 표시
+  const zi = zoneIndexAt(player.x, player.y);
+  if (zi >= 0 && zi !== curZone) { curZone = zi; updateHud(); if (zoneName()) showBanner(zoneName()); }
+}
+function enterRegion(id, spawnTile, announce = true) {
+  save.region = id; region = id; map = buildRegion(id);
+  const [sx, sy] = spawnTile || map.spawn;
+  player = { x: (sx + 0.5) * TILE, y: (sy + 0.5) * TILE, face: [0, 1], walk: 0 };
+  curZone = zoneIndexAt(player.x, player.y);
+  initParticles(); persist(); updateHud(); nearNpc = null; nearFruit = null;
+  if (announce) showBanner(`${map.def.icon} ${map.def.name}` + (zoneName() ? ` · ${zoneName()}` : ''));
+  if (REGION_INTRO[id] && !save.seen[id]) showNarration(id);
+}
+function travel(gate) {
+  const from = region, to = gate.to;
+  startFade(() => {
+    const dest = buildRegion(to);
+    const back = dest.gates.find(g => g.to === from);
+    enterRegion(to, back ? back.spawn : null);
+    sfx(520, .12, 'triangle');
+  });
+}
+function startFade(cb) { fadeDir = 1; fadeCb = cb; paused = true; }
+
+// ---------- 입력 ----------
+const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+addEventListener('keydown', e => {
+  if (narrationOpen()) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) closeNarration(); e.preventDefault(); return; }
+  if (dialogOpen()) {
+    if (['Space', 'Enter', 'KeyE'].includes(e.code)) { if (!e.repeat) dialogAdvance(); e.preventDefault(); }
+    else if (/^Digit[1-9]$/.test(e.code)) { dialogChoose(+e.code.slice(5) - 1); e.preventDefault(); }
+    return;
+  }
+  if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = true; e.preventDefault(); }
+  else if (e.code === 'KeyI' && !e.repeat) { toggleInv(); e.preventDefault(); }
+  else if (['Space', 'Enter', 'KeyE'].includes(e.code) && !e.repeat) { tryInteract(); e.preventDefault(); }
+});
+addEventListener('keyup', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+$('btn-act').addEventListener('pointerdown', e => { e.preventDefault(); dialogOpen() ? dialogAdvance() : tryInteract(); });
+document.querySelectorAll('#dpad button').forEach(b => {
+  const k = b.dataset.k;
+  const on = e => { keys[k] = true; e.preventDefault(); }, off = () => { keys[k] = false; };
+  b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off);
+});
+
+// ---------- 효과음 ----------
+let actx;
+function sfx(freq, dur, type = 'sine') {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = freq; g.gain.value = .08;
+    g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + dur);
+    o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
+  } catch {}
+}
+
+// ---------- 첫 입장 안내문 ----------
+const narrationOpen = () => !$('narration').classList.contains('hidden');
+function showNarration(id) {
+  save.seen[id] = true; persist();
+  for (const k in keys) keys[k] = false;
+  $('narration-text').textContent = REGION_INTRO[id];
+  $('narration').classList.remove('hidden');
+}
+function closeNarration() { $('narration').classList.add('hidden'); }
+$('narration-ok').onclick = closeNarration;
+
+// ---------- UI ----------
+let toastTimer, bannerTimer;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400); }
+function showBanner(msg) { const b = $('banner'); b.textContent = msg; b.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), 2200); }
+function updateHud() {
+  const t = totalStars();
+  $('total-stars').textContent = t;
+  $('hud-region').textContent = `${map.def.icon} ${map.def.name}${zoneName() ? ' · ' + zoneName() : ''}  ⭐ ${regionStars(region)}/${map.def.stars}`;
+  const goals = [[CAT_UNLOCK_STARS, '고양이들의 마을'], ...KEY_THRESHOLDS.map(k => [k, '열쇠']), [SKY_UNLOCK_STARS, '하늘의 성']];
+  const next = goals.find(([n]) => t < n);
+  $('hud-next').textContent = next ? `다음 보상: ${next[1]} (별 ${next[0]}개)` : '모든 보상을 받았어요!';
+  renderPanel(); renderInv();
+}
+function renderPanel() {
+  $('friend-list').innerHTML = NPC_ORDER.map(id => {
+    const n = NPCS[id], met = save.met[id], pts = save.affection[id] || 0, lv = affectionLevel(pts);
+    return `<li><img src="assets/characters/${id}.png" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'} <small>${REGIONS[n.region].icon}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX + (save.likesKnown[id] ? ' · 좋아하는 과일 ' + FRUITS[save.likesKnown[id]].icon : '') : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
+  }).join('');
+  $('region-list').innerHTML = REGION_ORDER.map(id => {
+    const d = REGIONS[id], open = isOpen(id);
+    const state = open ? '<span class="open">열림</span>' : `<span class="lock">🔒 ${unlockText(id)}</span>`;
+    return `<li><span>${d.icon} ${d.name} (${regionStars(id)}/${d.stars})</span>${state}</li>`;
+  }).join('');
+}
+$('btn-panel').onclick = () => $('panel').classList.toggle('hidden');
+$('btn-close').onclick = () => $('panel').classList.add('hidden');
+let resetTimer = null;
+$('btn-reset').onclick = () => {      // confirm() 대신 2단계 버튼 (confirm 이 막힌 환경 대응)
+  const b = $('btn-reset');
+  if (!resetTimer) {
+    b.textContent = '정말 지울까요? 한 번 더 누르세요';
+    resetTimer = setTimeout(() => { resetTimer = null; b.textContent = '처음부터 다시'; }, 3000); return;
+  }
+  clearTimeout(resetTimer); resetTimer = null; b.textContent = '처음부터 다시';
+  save = freshSave(); persist(); $('panel').classList.add('hidden'); enterRegion('rain');
+};
+
+function checkKeyModal() {
+  const pend = pendingKeys();
+  const modal = $('modal');
+  if (pend <= 0) { modal.classList.add('hidden'); return; }
+  const choices = KEY_TOWNS.filter(id => !save.keyTowns.includes(id));
+  $('key-choices').innerHTML = '';
+  for (const id of choices) {
+    const b = document.createElement('button');
+    b.textContent = `${REGIONS[id].icon} ${REGIONS[id].name}`;
+    b.onclick = () => {
+      save.keyTowns.push(id); persist(); sfx(880, .25, 'triangle');
+      toast(`${REGIONS[id].icon} ${REGIONS[id].name}이(가) 열렸어요! 비가 내리는 마을의 문으로 가 보세요.`);
+      updateHud(); checkKeyModal();
+    };
+    $('key-choices').appendChild(b);
+  }
+  modal.classList.remove('hidden');
+}
+
+// ---------- 별 / 문 ----------
+function collectStars() {
+  const got = save.collected[region] || (save.collected[region] = []);
+  map.stars.forEach((s, i) => {
+    if (got.includes(i)) return;
+    const dx = (s.x + 0.5) * TILE - player.x, dy = (s.y + 0.5) * TILE - player.y;
+    if (dx * dx + dy * dy < (TILE * 0.55 * (buffOn('banana') ? 1.9 : 1)) ** 2) {
+      const before = totalStars();
+      got.push(i); sfx(980 + got.length * 12, .15);
+      const after = totalStars();
+      persist(); updateHud();
+      announceMilestones(before, after);
+      checkKeyModal();
+    }
+  });
+}
+function announceMilestones(a, b) {
+  const crossed = n => a < n && b >= n;
+  if (crossed(CAT_UNLOCK_STARS)) toast('🐱 고양이들의 마을이 열렸어요!');
+  if (crossed(SKY_UNLOCK_STARS)) toast('🏰 하늘의 성이 열렸어요!');
+  if (b === 100) toast('🌟 모든 별을 모았어요!');
+}
+function checkGates() {
+  for (const g of map.gates) {
+    const gx = (g.x + 0.5) * TILE, gy = (g.y + 0.5) * TILE;
+    const d = Math.hypot(player.x - gx, player.y - gy);
+    if (isOpen(g.to)) { if (d < TILE * 0.6) return travel(g); }
+    else if (d < TILE * 1.3 && time - gateMsgAt > 2.5) {
+      gateMsgAt = time;
+      toast(`🔒 ${REGIONS[g.to].name} — ${unlockText(g.to)}가 필요해요`);
+    }
+  }
+}
+
+// ---------- 이동 / 충돌 ----------
+function blocked(px, py) {
+  for (const [ox, oy] of [[-1,-1],[1,-1],[-1,1],[1,1]]) {
+    const tx = Math.floor((px + ox * RADIUS) / TILE), ty = Math.floor((py + oy * RADIUS) / TILE);
+    if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h || map.solid[ty][tx]) return true;
+    const g = map.gates.find(g => g.x === tx && g.y === ty);
+    if (g && !isOpen(g.to)) return true;   // 잠긴 문은 통과 불가
+  }
+  return false;
+}
+function update(dt) {
+  time += dt;
+  if (fadeDir) {
+    fade += fadeDir * dt * 4;
+    if (fade >= 1 && fadeDir > 0) { fade = 1; fadeDir = -1; fadeCb && fadeCb(); }
+    else if (fade <= 0 && fadeDir < 0) { fade = 0; fadeDir = 0; paused = false; }
+  }
+  updateParticles(dt);
+  if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden')) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
+  let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+  if (dx || dy) {
+    const l = Math.hypot(dx, dy); dx /= l; dy /= l; player.face = [dx, dy]; player.walk += dt * 10;
+    const sp = SPEED * (buffOn('apple') ? 1.3 : 1), nx = player.x + dx * sp * dt, ny = player.y + dy * sp * dt;
+    if (!blocked(nx, player.y)) player.x = nx;
+    if (!blocked(player.x, ny)) player.y = ny;
+  }
+  collectStars(); checkGates(); updateNearNpc(); updateBuffHud(); trackZone();
+}
+
+// ---------- 분위기 파티클 ----------
+function initParticles() {
+  const n = { rain: 160, paws: 24, confetti: 70, ghosts: 10, balloons: 14, sparkle: 50 }[map.def.ambient] || 0;
+  particles = Array.from({ length: n }, () => newParticle(true));
+}
+function newParticle(init) {
+  const W = canvas.width, H = canvas.height, a = map.def.ambient;
+  const p = { x: Math.random() * W, y: init ? Math.random() * H : -20, s: 0.5 + Math.random(), ph: Math.random() * 6.28 };
+  if (a === 'balloons' || a === 'ghosts') { p.y = init ? Math.random() * H : H + 30; p.glyph = a === 'ghosts' ? '👻' : pickOf(['🎈', '🎈', '🎈']); }
+  if (a === 'paws') p.glyph = '🐾';
+  if (a === 'confetti') p.col = pickOf(['#ff6b8a', '#ffd166', '#6bd6ff', '#9be564', '#c792ea']);
+  return p;
+}
+function pickOf(a) { return a[Math.floor(Math.random() * a.length)]; }
+function updateParticles(dt) {
+  const a = map.def.ambient, H = canvas.height;
+  for (const p of particles) {
+    if (a === 'rain') { p.y += 700 * p.s * dt; p.x -= 90 * p.s * dt; }
+    else if (a === 'paws') { p.y += 25 * p.s * dt; p.x += Math.sin(time + p.ph) * 20 * dt; }
+    else if (a === 'confetti') { p.y += 60 * p.s * dt; p.x += Math.sin(time * 2 + p.ph) * 40 * dt; }
+    else if (a === 'ghosts' || a === 'balloons') { p.y -= 22 * p.s * dt; p.x += Math.sin(time + p.ph) * 25 * dt; }
+    else if (a === 'sparkle') { p.y += 14 * p.s * dt; }
+    if (p.y > H + 30 || p.y < -40 || p.x < -30) { Object.assign(p, newParticle(false)); if (a === 'rain') { p.x = Math.random() * canvas.width * 1.2; } }
+  }
+}
+function drawParticles() {
+  const a = map.def.ambient;
+  ctx.save();
+  if (a === 'ghosts') { ctx.fillStyle = 'rgba(30,20,60,.22)'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  if (a === 'rain') { ctx.fillStyle = 'rgba(30,50,80,.18)'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.strokeStyle = 'rgba(210,230,255,.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const p of particles) {
+    if (a === 'rain') { ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 4, p.y - 14 * p.s); }
+    else if (a === 'confetti') { ctx.fillStyle = p.col; ctx.fillRect(p.x, p.y, 6, 4); }
+    else if (a === 'sparkle') { ctx.fillStyle = `rgba(255,255,255,${.4 + .4 * Math.sin(time * 3 + p.ph)})`; ctx.fillRect(p.x, p.y, 3, 3); }
+    else { ctx.globalAlpha = a === 'ghosts' ? .45 : a === 'paws' ? .3 : .8; ctx.font = `${a === 'paws' ? 20 : 34}px serif`; ctx.fillText(p.glyph, p.x, p.y); ctx.globalAlpha = 1; }
+  }
+  if (a === 'rain') ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- 렌더 ----------
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = innerWidth * dpr; canvas.height = innerHeight * dpr; canvas.dpr = dpr;
+}
+addEventListener('resize', resize);
+
+function render() {
+  const W = canvas.width, H = canvas.height, z = canvas.dpr;
+  const mw = map.w * TILE * z, mh = map.h * TILE * z;
+  const cx = mw <= W ? (mw - W) / 2 : Math.max(0, Math.min(mw - W, player.x * z - W / 2));
+  const cy = mh <= H ? (mh - H) / 2 : Math.max(0, Math.min(mh - H, player.y * z - H / 2));
+  ctx.fillStyle = '#0d1020'; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(-cx, -cy); ctx.scale(z, z);
+  drawMap(cx / z, cy / z, W / z, H / z);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+  // 문
+  for (const g of map.gates) {
+    const x = (g.x + 0.5) * TILE, y = (g.y + 0.5) * TILE, open = isOpen(g.to), pulse = 1 + Math.sin(time * 3) * 0.06;
+    ctx.save(); ctx.translate(x, y); ctx.scale(pulse, pulse);
+    ctx.fillStyle = open ? 'rgba(255,240,160,.85)' : 'rgba(70,70,90,.8)';
+    ctx.beginPath(); ctx.arc(0, 0, TILE * 0.5, 0, 7); ctx.fill();
+    ctx.strokeStyle = open ? '#fff' : '#999'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.font = `${TILE * 0.55}px serif`; ctx.fillStyle = '#000'; ctx.fillText(open ? REGIONS[g.to].icon : '🔒', 0, 2);
+    ctx.restore();
+    ctx.font = '700 13px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = '#fff';
+    ctx.strokeText(REGIONS[g.to].name, x, y - TILE * 0.75); ctx.fillText(REGIONS[g.to].name, x, y - TILE * 0.75);
+  }
+
+  // 별
+  const got = save.collected[region] || [];
+  map.stars.forEach((s, i) => {
+    if (got.includes(i)) return;
+    const x = (s.x + 0.5) * TILE, y = (s.y + 0.5) * TILE + Math.sin(time * 3 + i) * 4;
+    ctx.fillStyle = 'rgba(255,230,120,.28)'; ctx.beginPath(); ctx.arc(x, y, TILE * 0.42 + Math.sin(time * 4 + i) * 3, 0, 7); ctx.fill();
+    ctx.font = `${TILE * 0.7}px serif`; ctx.fillStyle = '#000'; ctx.fillText('⭐', x, y);
+  });
+
+  const actors = map.npcs.map(n => ({ y: (n.y + 0.5) * TILE + 14, draw: () => drawNpc(n) }));
+  map.fruits.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 14, draw: () => drawFruitSpot(f, i) }));
+  actors.push({ y: player.y + 14, draw: drawPlayer });
+  actors.sort((a, b) => a.y - b.y).forEach(a => a.draw());
+  if (buffOn('peach')) drawRadar();
+  ctx.restore();
+
+  ctx.save(); ctx.scale(1, 1);
+  drawParticles();
+  ctx.restore();
+  if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${fade})`; ctx.fillRect(0, 0, W, H); }
+}
+
+const SPRITE = TILE * 1.35;   // 1:1 캐릭터 이미지 표시 크기
+function drawChar(id, x, footY, flip, bob, label, fallback) {
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, footY, 16, 6, 0, 0, 7); ctx.fill();
+  const im = IMAGES[id];
+  if (im) {
+    ctx.save(); ctx.translate(x, 0); if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(im, -SPRITE / 2, footY - SPRITE + 4 - bob, SPRITE, SPRITE);
+    ctx.restore();
+  } else {                                      // 이미지가 없을 때의 임시 도형
+    ctx.fillStyle = fallback || '#888'; ctx.beginPath(); ctx.arc(x, footY - 22 - bob, 18, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffe3c8'; ctx.beginPath(); ctx.arc(x, footY - 20 - bob, 13, 0, 7); ctx.fill();
+  }
+  ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = '#fff';
+  ctx.strokeText(label, x, footY - SPRITE + 2 - bob); ctx.fillText(label, x, footY - SPRITE + 2 - bob);
+}
+let facingLeft = false;
+function drawPlayer() {
+  const moving = keys.up || keys.down || keys.left || keys.right;
+  if (player.face[0] < -0.1) facingLeft = true; else if (player.face[0] > 0.1) facingLeft = false;
+  drawChar('ruri', player.x, player.y + 14, facingLeft, moving ? Math.abs(Math.sin(player.walk)) * 3 : 0, '루리', '#4f7bd9');
+}
+function drawNpc(n) {
+  const x = (n.x + 0.5) * TILE, y = (n.y + 0.5) * TILE + 14, d = NPCS[n.id];
+  const near = nearNpc === n, bob = Math.sin(time * 2 + n.x) * 1.5 + (near ? 2 : 0);
+  drawChar(n.id, x, y, player.x < x, bob, d.name + (save.met[n.id] ? '' : ' ❔'), '#c88');
+  if (near && !dialogOpen()) {
+    ctx.font = `${TILE * 0.5}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('💬', x + SPRITE * 0.4, y - SPRITE + 4 + Math.sin(time * 5) * 3);
+  }
+}
+
+// ---------- 호감도 / 대화 ----------
+let nearNpc = null, dlg = null, typeTimer = null;
+const dialogOpen = () => !!dlg;
+const hearts = pts => { const lv = affectionLevel(pts); return '❤️'.repeat(lv) + '🤍'.repeat(5 - lv); };
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+
+function updateNearNpc() {
+  const mul = buffOn('orange') ? 1.6 : 1;
+  let best = null, bd = TILE * 1.4 * mul;
+  for (const n of map.npcs) {
+    const d = Math.hypot((n.x + 0.5) * TILE - player.x, (n.y + 0.5) * TILE - player.y);
+    if (d < bd) { bd = d; best = n; }
+  }
+  nearNpc = best;
+  let bf = null, fd = TILE * 1.2 * mul;
+  map.fruits.forEach((f, i) => {
+    const d = Math.hypot((f.x + 0.5) * TILE - player.x, (f.y + 0.5) * TILE - player.y);
+    if (d < fd) { fd = d; bf = { f, i }; }
+  });
+  nearFruit = bf && (!best || fd < bd) ? bf : null;     // NPC와 나무가 둘 다 가까우면 더 가까운 쪽
+  if (nearFruit) nearNpc = null;
+  const h = $('interact-hint'), target = nearNpc || nearFruit;
+  h.classList.toggle('hidden', !target);
+  if (nearNpc) h.textContent = `💬 Space / E : ${NPCS[nearNpc.id].name}와(과) 대화`;
+  else if (nearFruit) { const fr = FRUITS[nearFruit.f.fruit]; h.textContent = fruitReady(nearFruit.i) ? `${fr.icon} Space / E : ${fr.name} 채집` : `🌱 ${fr.name} 나무 (열매가 다시 자라는 중)`; }
+  $('btn-act').classList.toggle('near', !!target);
+}
+function tryInteract() {
+  if (paused || narrationOpen() || dialogOpen()) return;
+  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i);
+}
+
+// ---------- 과일 채집 / 가방 / 버프 ----------
+let nearFruit = null;
+const buffs = {};                                   // 과일 id -> 끝나는 게임 시간(초)
+const buffOn = id => (buffs[id] || 0) > time;
+const fruitKey = i => `${region}:${i}`;
+const fruitReady = i => (save.fruitReady[fruitKey(i)] || 0) <= Date.now();
+const count = f => save.inventory[f] || 0;
+function gather(i) {
+  const f = map.fruits[i], fr = FRUITS[f.fruit];
+  if (!fruitReady(i)) {
+    const left = Math.ceil(((save.fruitReady[fruitKey(i)] || 0) - Date.now()) / 60000);
+    return toast(`🌱 열매가 아직 자라는 중이에요 (약 ${Math.max(1, left)}분 뒤)`);
+  }
+  const n = 1 + (Math.random() < 0.4 ? 1 : 0), got = Math.min(n, FRUIT_MAX - count(f.fruit));
+  if (got <= 0) return toast(`${fr.icon} ${fr.name}을(를) 더 들 수 없어요 (최대 ${FRUIT_MAX}개)`);
+  save.inventory[f.fruit] = count(f.fruit) + got;
+  save.fruitReady[fruitKey(i)] = Date.now() + FRUIT_REGROW_SEC * 1000;
+  persist(); updateHud(); updateNearNpc(); sfx(740, .12, 'triangle');
+  toast(`${fr.icon} ${fr.name} +${got}`);
+}
+function eatFruit(f) {
+  if (count(f) <= 0) return;
+  save.inventory[f] = count(f) - 1; buffs[f] = time + BUFF_SEC; persist(); updateHud();
+  toast(`${FRUITS[f].icon} 냠냠! ${FRUITS[f].name}을(를) 먹었어요 — ${FRUITS[f].buff} (${BUFF_SEC}초)`); sfx(1040, .2, 'triangle');
+}
+function renderInv() {
+  $('hud-fruit').textContent = FRUIT_ORDER.map(f => `${FRUITS[f].icon}${count(f)}`).join(' ');
+  $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('');
+}
+$('inv-list').addEventListener('click', e => { const b = e.target.closest('[data-eat]'); if (b) eatFruit(b.dataset.eat); });
+function toggleInv(force) {
+  const open = force !== undefined ? force : $('inv').classList.contains('hidden');
+  $('inv').classList.toggle('hidden', !open); if (open) $('panel').classList.add('hidden');
+}
+$('btn-inv').onclick = () => toggleInv(); $('inv-close').onclick = () => toggleInv(false);
+$('btn-panel').addEventListener('click', () => { if (!$('panel').classList.contains('hidden')) $('inv').classList.add('hidden'); });
+let buffHudKey = '';
+function updateBuffHud() {
+  const act = FRUIT_ORDER.filter(buffOn).map(f => `${FRUITS[f].icon} ${Math.ceil(buffs[f] - time)}초`);
+  const k = act.join(' · ');
+  if (k !== buffHudKey) { buffHudKey = k; $('hud-buff').textContent = k; $('hud-buff').classList.toggle('hidden', !k); }
+}
+function drawFruitSpot(f, i) {
+  const x = (f.x + 0.5) * TILE, y = (f.y + 0.5) * TILE + 14, ready = fruitReady(i);
+  ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(x, y, 18, 6, 0, 0, 7); ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000';
+  ctx.font = `${TILE * 1.0}px serif`; ctx.globalAlpha = ready ? 1 : .75; ctx.fillText('🌳', x, y - 20); ctx.globalAlpha = 1;
+  if (ready) {
+    ctx.font = `${TILE * 0.38}px serif`;
+    [[-13, -28], [11, -22], [-2, -38]].forEach(([ox, oy], k) => ctx.fillText(FRUITS[f.fruit].icon, x + ox, y + oy + Math.sin(time * 2 + k + i) * 1.2));
+  }
+  if (nearFruit && nearFruit.i === i && !dialogOpen()) { ctx.font = `${TILE * 0.45}px serif`; ctx.fillText(ready ? '✋' : '🌱', x, y - TILE * 1.05 + Math.sin(time * 5) * 3); }
+}
+function drawRadar() {          // 복숭아 효과: 가장 가까운 남은 별 방향 화살표
+  const got = save.collected[region] || []; let best = null, bd = 1e9;
+  map.stars.forEach((s, i) => { if (got.includes(i)) return; const d = Math.hypot((s.x + .5) * TILE - player.x, (s.y + .5) * TILE - player.y); if (d < bd) { bd = d; best = s; } });
+  if (!best || bd < TILE * 2) return;
+  const a = Math.atan2((best.y + .5) * TILE - player.y, (best.x + .5) * TILE - player.x);
+  ctx.save(); ctx.translate(player.x + Math.cos(a) * 62, player.y - 10 + Math.sin(a) * 62); ctx.rotate(a);
+  ctx.fillStyle = 'rgba(255,214,90,.95)'; ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-8, -9); ctx.lineTo(-4, 0); ctx.lineTo(-8, 9); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+}
+
+// 호감도를 올리고, 단계가 오르면 단계 번호를 돌려줌
+function addAffection(id, amount) {
+  const before = save.affection[id] || 0, after = Math.min(AFFECTION_MAX, before + amount);
+  save.affection[id] = after; persist(); updateHud();
+  return affectionLevel(after) > affectionLevel(before) ? affectionLevel(after) : 0;
+}
+function dailyLeft(id) { const t = save.talks[id]; return !t || t.d !== today() ? DAILY_GAIN_LIMIT : Math.max(0, DAILY_GAIN_LIMIT - t.n); }
+function useDaily(id) { const t = save.talks[id]; save.talks[id] = t && t.d === today() ? { d: t.d, n: t.n + 1 } : { d: today(), n: 1 }; }
+
+// 대사 한 줄 표시. choices 없으면 '다음' 버튼 하나. 타자 효과.
+function say(speakerId, name, text, choices, onNext) {
+  const npcId = dlg.npcId;
+  $('dlg-portrait').src = `assets/characters/${speakerId}.png`;
+  $('dlg-name').textContent = name;
+  $('dlg-hearts').textContent = hearts(save.affection[npcId] || 0);
+  const box = $('dlg-choices'); box.innerHTML = '';
+  const textEl = $('dlg-text'); textEl.textContent = '';
+  const showChoices = () => {
+    dlg.full = null; box.innerHTML = '';
+    const list = choices && choices.length ? choices : [{ label: '▶ 다음', fn: onNext, cls: 'next' }];
+    dlg.choices = list;
+    list.forEach((c, i) => { const b = document.createElement('button'); b.textContent = (list.length > 1 ? `${i + 1}. ` : '') + c.label; if (c.cls) b.className = c.cls; b.onclick = () => dialogChoose(i); box.appendChild(b); });
+  };
+  dlg.choices = null; let i = 0;
+  dlg.full = () => { clearInterval(typeTimer); textEl.textContent = text; showChoices(); };
+  clearInterval(typeTimer);
+  typeTimer = setInterval(() => { textEl.textContent = text.slice(0, ++i); if (i >= text.length) dlg.full(); }, 28);
+}
+function dialogAdvance() { if (!dlg) return; if (dlg.full) dlg.full(); else if (dlg.choices && dlg.choices.length === 1) dialogChoose(0); }
+function dialogChoose(i) { if (dlg && dlg.choices && dlg.choices[i]) dlg.choices[i].fn(); }
+function closeDialog() { clearInterval(typeTimer); dlg = null; $('dialog').classList.add('hidden'); $('dlg-gain').textContent = ''; updateNearNpc(); }
+
+function startTalk(id) {
+  const n = NPCS[id]; dlg = { npcId: id, last: null }; $('dialog').classList.remove('hidden'); $('interact-hint').classList.add('hidden');
+  const afterIntro = () => menu(true);
+  if (!save.met[id]) {
+    save.met[id] = true; persist();
+    say(id, n.name, n.intro, null, () => {
+      const lv = addAffection(id, GAIN_FIRST_MEET); gainText(GAIN_FIRST_MEET);
+      say('ruri', '루리', `안녕, ${n.name}! 나는 루리야. 잘 부탁해!`, null, () => lv ? levelUp(id, lv, afterIntro) : afterIntro());
+    });
+  } else {
+    const lv = affectionLevel(save.affection[id] || 0);
+    say(id, n.name, n.greet[lv <= 1 ? 0 : lv <= 3 ? 1 : 2], null, () => menu(false));
+  }
+}
+function gainText(v) { const g = $('dlg-gain'); g.textContent = v ? `❤ +${v}` : ''; }
+function menu(first) {
+  const id = dlg.npcId, n = NPCS[id];
+  const left = dailyLeft(id);
+  const text = first ? '무슨 이야기를 할까?' : (left > 0 ? '무슨 이야기를 할까?' : '(오늘은 이미 충분히 이야기했어. 그래도 수다는 언제나 환영!)');
+  say('ruri', '루리', text, [
+    { label: '💬 이야기하기', fn: () => topic() },
+    { label: '🎁 선물하기', fn: () => giftMenu() },
+    { label: '👋 또 올게!', fn: () => say(id, n.name, '응, 또 와!', null, closeDialog) },
+  ]);
+}
+function giftLeft(id) { const g = save.gifts[id]; return !g || g.d !== today() ? GIFT_DAILY_LIMIT : Math.max(0, GIFT_DAILY_LIMIT - g.n); }
+function giftMenu() {
+  const id = dlg.npcId, owned = FRUIT_ORDER.filter(f => count(f) > 0);
+  if (!owned.length) return say('ruri', '루리', '(선물할 과일이 없네… 나무에서 열매를 따 와야겠다!)', null, () => menu(false));
+  say('ruri', '루리', '어떤 과일을 선물할까?', [
+    ...owned.map(f => ({ label: `${FRUITS[f].icon} ${FRUITS[f].name} (${count(f)})`, fn: () => giveFruit(f) })),
+    { label: '취소', fn: () => menu(false), cls: 'next' },
+  ]);
+}
+function giveFruit(f) {
+  const id = dlg.npcId, n = NPCS[id], fr = FRUITS[f];
+  if (giftLeft(id) <= 0)      // 한도 초과: 과일은 소모하지 않음
+    return say(id, n.name, `${fr.icon} 마음은 정말 고마워. 그런데 오늘은 이미 충분히 받았어. 아껴 뒀다가 내일 줘!`, null, () => menu(false));
+  save.inventory[f] = count(f) - 1;
+  const g = save.gifts[id]; save.gifts[id] = g && g.d === today() ? { d: g.d, n: g.n + 1 } : { d: today(), n: 1 };
+  const loved = FAVORITE_FRUIT[id] === f, gain = loved ? GIFT_LOVE : GIFT_OK;
+  if (loved) save.likesKnown[id] = f;
+  const lv = addAffection(id, gain); gainText(gain); sfx(loved ? 1000 : 700, .2, 'triangle');
+  const pre = loved ? `${fr.icon} 어, 이거 내가 제일 좋아하는 과일이야!\n` : `${fr.icon} ${fr.name}, 고마워!\n`;
+  say(id, n.name, pre + (loved ? n.love : n.ok), null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
+}
+function topic() {
+  const id = dlg.npcId, n = NPCS[id];
+  const pool = TOPICS.filter(t => t.id !== dlg.last), t = pool[Math.floor(Math.random() * pool.length)];
+  dlg.last = t.id; gainText(0);
+  say('ruri', '루리', t.ask, t.choices.map(c => ({ label: c.text, fn: () => react(t, c) })));
+}
+function react(t, c) {
+  const id = dlg.npcId, n = NPCS[id], loved = n.likes[t.id] === c.tag;
+  let gain = 0, lv = 0;
+  if (dailyLeft(id) > 0) { gain = loved ? GAIN_LOVE : GAIN_OK; useDaily(id); lv = addAffection(id, gain); }
+  gainText(gain); sfx(loved ? 880 : 660, .15, 'triangle');
+  const tail = gain ? '' : '\n(오늘은 호감도가 더 오르지 않아요. 내일 또 와 주세요!)';
+  say(id, n.name, (loved ? n.love : n.ok) + tail, null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
+}
+function levelUp(id, lv, done) {
+  const n = NPCS[id]; sfx(1200, .3, 'triangle');
+  toast(`💖 ${n.name}와(과)의 관계가 '${LEVEL_NAMES[lv]}'이(가) 되었어요!`);
+  const ev = NPC_EVENTS.find(e => e.level === lv);
+  if (!ev || save.events[`${id}:${ev.id}`]) return done();
+  save.events[`${id}:${ev.id}`] = true; persist();
+  const lines = ev.lines(n.name), step = k => k >= lines.length ? done() : say(id, n.name, lines[k], null, () => step(k + 1));
+  step(0);
+}
+
+// ---------- 시작 ----------
+resize();
+let startId = REGIONS[save.region] && isOpen(save.region) ? save.region : 'rain';
+enterRegion(startId, null, true);
+checkKeyModal();
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  update(dt); render(); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+window.__game = { gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+})();
