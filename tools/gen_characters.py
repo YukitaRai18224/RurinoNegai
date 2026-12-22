@@ -113,9 +113,21 @@ def build(cid):
         back_hair(p, hair, 'medium'); body(p, outfit, skin); p.rr([430, 700, 594, 740], 14, '#d8c090', 10)
         face(p, skin, eye, shy=True); bangs(p, hair)
     elif cid == 'lisa':
-        hair, eye, outfit = '#e86a92', '#b04a70', '#b04a70'
-        back_hair(p, hair, 'twin'); body(p, outfit, skin); p.rr([430, 695, 594, 740], 14, '#ffffff', 10)
+        hair, eye, outfit = '#7a4ad0', '#c04aa0', '#3a2f6a'   # 보랏빛 머리 · 신비를 추구하는 소녀
+        back_hair(p, hair, 'twin'); body(p, outfit, skin)
+        for c in ((450, 790), (560, 835), (500, 760)): circle(p, c, 11, '#ffe066', 0)
+        p.rr([430, 695, 594, 740], 14, '#d8c8ff', 10)
         face(p, skin, eye, glasses=True); bangs(p, hair)
+        p.d.line([(745, 800), (800, 900)], fill=OL, width=34); p.d.line([(745, 800), (800, 900)], fill=rgb('#8a5a2a'), width=18)   # 돋보기
+        p.d.ellipse([690, 700, 810, 820], outline=OL, width=30); p.d.ellipse([700, 710, 800, 810], fill=(200, 230, 255, 140), outline=rgb('#d8b84a'), width=12)
+        circle(p, (200, 160), 30, '#ffe066', 8)
+    elif cid == 'queen':
+        hair, eye, outfit = '#1c1c26', '#d8a030', '#f4eee0'   # 20대 초반 · 검은 단발 · 차분한 헛소리 · 하늘의 성 소속
+        p.poly([(330, 700), (694, 700), (760, 930), (264, 930)], '#2a3a6a')   # 망토
+        back_hair(p, hair, 'bob'); body(p, outfit, skin); p.rr([380, 780, 644, 815], 10, '#d8b84a', 10)
+        face(p, skin, eye, cool=True); bangs(p, hair)
+        p.poly([(380, 160), (430, 60), (470, 140), (512, 30), (554, 140), (594, 60), (644, 160)], '#ffd23a')   # 작은 왕관
+        circle(p, (512, 50), 14, '#ff4a6a', 6)
     elif cid == 'neko':
         hair, eye, outfit = '#f2a54a', '#4aa86a', '#ffe0b0'
         p.d.line([(660, 860), (800, 880), (880, 760), (840, 650)], fill=OL, width=64, joint='curve'); p.d.line([(660, 860), (800, 880), (880, 760), (840, 650)], fill=rgb(hair), width=40, joint='curve')
@@ -171,7 +183,7 @@ def build(cid):
     return p.im
 
 SCALE = {'yami': 0.9}
-IDS = ['ruri', 'chief', 'yoru', 'sora', 'yami', 'raika', 'lisa', 'neko', 'blue', 'purple', 'oz', 'serene', 'bada', 'nakhwa', 'mimi']
+IDS = ['ruri', 'chief', 'yoru', 'sora', 'yami', 'raika', 'lisa', 'neko', 'blue', 'purple', 'oz', 'serene', 'bada', 'nakhwa', 'mimi', 'queen']
 if __name__ == '__main__':
     os.makedirs(DEST, exist_ok=True)
     for cid in IDS:
