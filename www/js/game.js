@@ -29,7 +29,7 @@ function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
-function persist() { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); }
+function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} }   // 저장소를 못 쓰는 환경(샌드박스 등)에서도 게임은 계속 진행
 
 function regionStars(id) { return (save.collected[id] || []).length; }
 function totalStars() { return REGION_ORDER.reduce((n, id) => n + regionStars(id), 0); }
@@ -239,8 +239,14 @@ function renderPanel() {
 }
 $('btn-panel').onclick = () => $('panel').classList.toggle('hidden');
 $('btn-close').onclick = () => $('panel').classList.add('hidden');
-$('btn-reset').onclick = () => {
-  if (!confirm('저장된 진행을 모두 지우고 처음부터 시작할까요?')) return;
+let resetTimer = null;
+$('btn-reset').onclick = () => {      // confirm() 대신 2단계 버튼 (confirm 이 막힌 환경 대응)
+  const b = $('btn-reset');
+  if (!resetTimer) {
+    b.textContent = '정말 지울까요? 한 번 더 누르세요';
+    resetTimer = setTimeout(() => { resetTimer = null; b.textContent = '처음부터 다시'; }, 3000); return;
+  }
+  clearTimeout(resetTimer); resetTimer = null; b.textContent = '처음부터 다시';
   save = freshSave(); persist(); $('panel').classList.add('hidden'); enterRegion('rain');
 };
 
