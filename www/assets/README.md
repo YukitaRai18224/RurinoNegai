@@ -8,6 +8,7 @@
 | ruri.png | 루리 (주인공) | - |
 | chief / yoru / sora / yami / raika / lisa .png | 촌장 / 요루 / 소라 / 야미 / 라이카 / 리사 | 비가 내리는 마을 |
 | neko.png | 네코 | 고양이들의 마을 |
+| mimi.png | 미미 | 놀이공원이 있는 마을 |
 | blue / purple .png | 블루 / 퍼플 | 축제가 열리는 마을 |
 | oz / serene .png | 오즈 / 세레네 | 유령이 사는 마을 |
 | bada / nakhwa .png | 바다 / 낙화 | 하늘의 성 |

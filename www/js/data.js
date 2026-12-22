@@ -61,3 +61,8 @@ function unlockText(id) {
   if (KEY_TOWNS.includes(id)) return `열쇠 (별 ${KEY_THRESHOLDS.join('/')}개)`;
   return '';
 }
+
+// 마을에 처음 들어갔을 때 한 번만 표시되는 안내문 (나레이션)
+const REGION_INTRO = {
+  cats: '과거의 흔적이 아직 그곳에 남아 있기에 쉽게 길을 밝힐 수 있었습니다',
+};

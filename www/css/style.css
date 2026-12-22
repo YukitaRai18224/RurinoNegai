@@ -52,3 +52,9 @@ canvas { display: block; width: 100vw; height: 100vh; }
 #dlg-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 #dlg-choices button { border: 0; background: #7b8cde; color: #fff; padding: 8px 14px; border-radius: 10px; cursor: pointer; font-size: 15px; }
 #dlg-choices button.next { background: #bbb; }
+
+#narration { position: fixed; inset: 0; background: rgba(8,10,24,.72); display: flex; align-items: center; justify-content: center; z-index: 6; }
+#narration .box { max-width: min(560px, calc(100vw - 40px)); text-align: center; color: #f4efe2; }
+#narration p { font-size: 20px; line-height: 1.8; margin: 0 0 22px; text-shadow: 0 2px 8px rgba(0,0,0,.6); animation: nfade 1.4s ease both; }
+#narration button { border: 0; background: rgba(255,255,255,.2); color: #fff; padding: 8px 26px; border-radius: 999px; font-size: 15px; cursor: pointer; }
+@keyframes nfade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }

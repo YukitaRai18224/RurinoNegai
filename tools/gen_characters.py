@@ -137,6 +137,13 @@ def build(cid):
         back_hair(p, hair, 'short'); body(p, outfit, skin); p.poly([(420, 700), (604, 700), (512, 810)], '#2a4a8a')
         face(p, skin, eye); bangs(p, hair)
         for i in range(3): p.d.arc([640 + i * 40, 160, 720 + i * 40, 240], 180, 360, fill=rgb('#ffffff'), width=16)
+    elif cid == 'mimi':
+        hair, eye, outfit = '#7be0c0', '#ff6a8a', '#ffd23a'
+        back_hair(p, hair, 'short'); body(p, outfit, skin)
+        for c in ((450, 790), (574, 820), (500, 860)): circle(p, c, 12, '#ff6a8a', 0)
+        face(p, skin, eye); bangs(p, hair)
+        p.poly([(420, 190), (604, 190), (512, -20)], '#ff6a8a'); p.d.line([(455, 130), (570, 130)], fill=rgb('#ffffff'), width=20); circle(p, (512, -10), 36, '#ffffff')
+        p.d.line([(840, 700), (880, 400)], fill=OL, width=6); circle(p, (890, 330), 78, '#ff6a8a')
     elif cid == 'nakhwa':
         hair, eye, outfit = '#ffc2d9', '#d6607a', '#ff9ec0'
         back_hair(p, hair, 'long'); body(p, outfit, skin); p.rr([380, 780, 644, 840], 12, '#c0406a', 10)
@@ -147,7 +154,7 @@ def build(cid):
         for x, y in ((150, 600), (880, 700), (240, 820)): p.ell([x, y, x + 34, y + 20], '#ffd0e0', 8)
     return p.im
 
-IDS = ['ruri', 'chief', 'yoru', 'sora', 'yami', 'raika', 'lisa', 'neko', 'blue', 'purple', 'oz', 'serene', 'bada', 'nakhwa']
+IDS = ['ruri', 'chief', 'yoru', 'sora', 'yami', 'raika', 'lisa', 'neko', 'blue', 'purple', 'oz', 'serene', 'bada', 'nakhwa', 'mimi']
 if __name__ == '__main__':
     os.makedirs(DEST, exist_ok=True)
     for cid in IDS:

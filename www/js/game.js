@@ -25,7 +25,7 @@ const $ = id => document.getElementById(id);
 
 // ---------- 저장 상태 ----------
 let save = loadSave();
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -145,6 +145,7 @@ function enterRegion(id, spawnTile, announce = true) {
   player = { x: (sx + 0.5) * TILE, y: (sy + 0.5) * TILE, face: [0, 1], walk: 0 };
   initParticles(); persist(); updateHud(); nearNpc = null;
   if (announce) showBanner(`${map.def.icon} ${map.def.name}`);
+  if (REGION_INTRO[id] && !save.seen[id]) showNarration(id);
 }
 function travel(gate) {
   const from = region, to = gate.to;
@@ -160,6 +161,7 @@ function startFade(cb) { fadeDir = 1; fadeCb = cb; paused = true; }
 // ---------- 입력 ----------
 const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 addEventListener('keydown', e => {
+  if (narrationOpen()) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) closeNarration(); e.preventDefault(); return; }
   if (dialogOpen()) {
     if (['Space', 'Enter', 'KeyE'].includes(e.code)) { if (!e.repeat) dialogAdvance(); e.preventDefault(); }
     else if (/^Digit[1-9]$/.test(e.code)) { dialogChoose(+e.code.slice(5) - 1); e.preventDefault(); }
@@ -188,6 +190,17 @@ function sfx(freq, dur, type = 'sine') {
     o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
   } catch {}
 }
+
+// ---------- 첫 입장 안내문 ----------
+const narrationOpen = () => !$('narration').classList.contains('hidden');
+function showNarration(id) {
+  save.seen[id] = true; persist();
+  for (const k in keys) keys[k] = false;
+  $('narration-text').textContent = REGION_INTRO[id];
+  $('narration').classList.remove('hidden');
+}
+function closeNarration() { $('narration').classList.add('hidden'); }
+$('narration-ok').onclick = closeNarration;
 
 // ---------- UI ----------
 let toastTimer, bannerTimer;
@@ -291,7 +304,7 @@ function update(dt) {
     else if (fade <= 0 && fadeDir < 0) { fade = 0; fadeDir = 0; paused = false; }
   }
   updateParticles(dt);
-  if (paused || dialogOpen() || !$('modal').classList.contains('hidden')) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
+  if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden')) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
   let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
   if (dx || dy) {
     const l = Math.hypot(dx, dy); dx /= l; dy /= l; player.face = [dx, dy]; player.walk += dt * 10;
@@ -442,7 +455,7 @@ function updateNearNpc() {
   if (best) h.textContent = `💬 Space / E : ${NPCS[best.id].name}와(과) 대화`;
   $('btn-act').classList.toggle('near', !!best);
 }
-function tryInteract() { if (!paused && nearNpc && !dialogOpen()) startTalk(nearNpc.id); }
+function tryInteract() { if (!paused && !narrationOpen() && nearNpc && !dialogOpen()) startTalk(nearNpc.id); }
 
 // 호감도를 올리고, 단계가 오르면 단계 번호를 돌려줌
 function addAffection(id, amount) {
