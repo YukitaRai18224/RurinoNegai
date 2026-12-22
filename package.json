@@ -2,7 +2,7 @@
   "name": "rurinonegai",
   "version": "0.1.0",
   "private": true,
-  "description": "루리의 소원 - 힐링 탐험 게임",
+  "description": "루리의 바람 - 힐링 탐험 게임",
   "scripts": {
     "serve": "python3 -m http.server 8000 --directory www",
     "sync": "cap sync android",

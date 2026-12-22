@@ -1,6 +1,6 @@
 {
   "appId": "com.rurinonegai.game",
-  "appName": "루리의 소원",
+  "appName": "루리의 바람",
   "webDir": "www",
   "backgroundColor": "#0d1020",
   "android": { "allowMixedContent": false }
