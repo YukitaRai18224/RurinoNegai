@@ -6,14 +6,14 @@ const SPEED = 190;          // px/s
 const RADIUS = 12;          // 플레이어 충돌 반경
 
 // ---------- 이미지 자리표시자 ----------
-// assets/ruri.png 가 있으면 자동으로 루리 이미지를 사용합니다. (없으면 임시 도형)
+// assets/characters/<id>.png (1:1 SD 캐릭터). 없으면 임시 도형으로 표시합니다.
 const IMAGES = {};
 function loadImage(key, src) {
   const img = new Image();
   img.onload = () => { IMAGES[key] = img; };
   img.src = src; // 없으면 조용히 무시
 }
-loadImage('ruri', 'assets/ruri.png');
+['ruri', ...NPC_ORDER].forEach(id => loadImage(id, `assets/characters/${id}.png`));
 
 // ---------- 유틸 ----------
 function mulberry32(a) {
@@ -25,7 +25,7 @@ const $ = id => document.getElementById(id);
 
 // ---------- 저장 상태 ----------
 let save = loadSave();
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -98,6 +98,24 @@ function buildRegion(id) {
     }
   }
 
+  // NPC 배치: 별과 같은 난수를 쓰지 않아 별 위치에 영향 없음. 도달 가능한 타일에만 놓음.
+  const nr = mulberry32(hashStr(id + 'npc')), npcs = [];
+  const taken = new Set(stars.map(s => s.x + ',' + s.y));
+  const npcCand = reach.filter(([x, y]) => !taken.has(x + ',' + y) && !path[y][x] &&
+    gates.every(g => Math.abs(g.x - x) + Math.abs(g.y - y) >= 3) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) > 2);
+  for (let i = npcCand.length - 1; i > 0; i--) { const j = Math.floor(nr() * (i + 1)); [npcCand[i], npcCand[j]] = [npcCand[j], npcCand[i]]; }
+  for (const nid of NPC_ORDER.filter(n => NPCS[n].region === id)) {
+    let pos;
+    if (NPCS[nid].near === 'hub') {   // 촌장: 시작 지점 근처
+      pos = reach.filter(([x, y]) => !taken.has(x + ',' + y) && !path[y][x] && Math.abs(hub[0] - x) + Math.abs(hub[1] - y) >= 3)
+        .sort((a, b) => (Math.abs(hub[0] - a[0]) + Math.abs(hub[1] - a[1])) - (Math.abs(hub[0] - b[0]) + Math.abs(hub[1] - b[1])))[0];
+    } else {
+      pos = npcCand.find(([x, y]) => npcs.every(n => Math.abs(n.x - x) + Math.abs(n.y - y) >= 4));
+    }
+    pos = pos || npcCand.pop();
+    if (pos) { npcs.push({ id: nid, x: pos[0], y: pos[1] }); taken.add(pos[0] + ',' + pos[1]); }
+  }
+
   // 정적 레이어(바닥/장식)를 미리 그려둠
   const cv = document.createElement('canvas'); cv.width = w * TILE; cv.height = h * TILE;
   const c = cv.getContext('2d');
@@ -112,7 +130,7 @@ function buildRegion(id) {
     c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(x * TILE + TILE / 2, y * TILE + TILE * 0.82, TILE * 0.32, TILE * 0.12, 0, 0, 7); c.fill();
     c.fillStyle = '#000'; c.fillText(deco[y][x], x * TILE + TILE / 2, y * TILE + TILE / 2);
   }
-  return (mapCache[id] = { def, w, h, solid, stars, gates, spawn, layer: cv });
+  return (mapCache[id] = { def, w, h, solid, stars, gates, npcs, spawn, layer: cv });
 }
 
 // ---------- 게임 상태 ----------
@@ -125,7 +143,7 @@ function enterRegion(id, spawnTile, announce = true) {
   save.region = id; region = id; map = buildRegion(id);
   const [sx, sy] = spawnTile || map.spawn;
   player = { x: (sx + 0.5) * TILE, y: (sy + 0.5) * TILE, face: [0, 1], walk: 0 };
-  initParticles(); persist(); updateHud();
+  initParticles(); persist(); updateHud(); nearNpc = null;
   if (announce) showBanner(`${map.def.icon} ${map.def.name}`);
 }
 function travel(gate) {
@@ -141,9 +159,18 @@ function startFade(cb) { fadeDir = 1; fadeCb = cb; paused = true; }
 
 // ---------- 입력 ----------
 const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
-addEventListener('keydown', e => { if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = true; e.preventDefault(); } });
+addEventListener('keydown', e => {
+  if (dialogOpen()) {
+    if (['Space', 'Enter', 'KeyE'].includes(e.code)) { if (!e.repeat) dialogAdvance(); e.preventDefault(); }
+    else if (/^Digit[1-9]$/.test(e.code)) { dialogChoose(+e.code.slice(5) - 1); e.preventDefault(); }
+    return;
+  }
+  if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = true; e.preventDefault(); }
+  else if (['Space', 'Enter', 'KeyE'].includes(e.code) && !e.repeat) { tryInteract(); e.preventDefault(); }
+});
 addEventListener('keyup', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+$('btn-act').addEventListener('pointerdown', e => { e.preventDefault(); dialogOpen() ? dialogAdvance() : tryInteract(); });
 document.querySelectorAll('#dpad button').forEach(b => {
   const k = b.dataset.k;
   const on = e => { keys[k] = true; e.preventDefault(); }, off = () => { keys[k] = false; };
@@ -176,6 +203,10 @@ function updateHud() {
   renderPanel();
 }
 function renderPanel() {
+  $('friend-list').innerHTML = NPC_ORDER.map(id => {
+    const n = NPCS[id], met = save.met[id], pts = save.affection[id] || 0, lv = affectionLevel(pts);
+    return `<li><img src="assets/characters/${id}.png" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'} <small>${REGIONS[n.region].icon}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
+  }).join('');
   $('region-list').innerHTML = REGION_ORDER.map(id => {
     const d = REGIONS[id], open = isOpen(id);
     const state = open ? '<span class="open">열림</span>' : `<span class="lock">🔒 ${unlockText(id)}</span>`;
@@ -260,7 +291,7 @@ function update(dt) {
     else if (fade <= 0 && fadeDir < 0) { fade = 0; fadeDir = 0; paused = false; }
   }
   updateParticles(dt);
-  if (paused || !$('modal').classList.contains('hidden')) return;
+  if (paused || dialogOpen() || !$('modal').classList.contains('hidden')) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
   let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
   if (dx || dy) {
     const l = Math.hypot(dx, dy); dx /= l; dy /= l; player.face = [dx, dy]; player.walk += dt * 10;
@@ -268,7 +299,7 @@ function update(dt) {
     if (!blocked(nx, player.y)) player.x = nx;
     if (!blocked(player.x, ny)) player.y = ny;
   }
-  collectStars(); checkGates();
+  collectStars(); checkGates(); updateNearNpc();
 }
 
 // ---------- 분위기 파티클 ----------
@@ -351,7 +382,9 @@ function render() {
     ctx.font = `${TILE * 0.7}px serif`; ctx.fillStyle = '#000'; ctx.fillText('⭐', x, y);
   });
 
-  drawPlayer();
+  const actors = map.npcs.map(n => ({ y: (n.y + 0.5) * TILE + 14, draw: () => drawNpc(n) }));
+  actors.push({ y: player.y + 14, draw: drawPlayer });
+  actors.sort((a, b) => a.y - b.y).forEach(a => a.draw());
   ctx.restore();
 
   ctx.save(); ctx.scale(1, 1);
@@ -360,23 +393,135 @@ function render() {
   if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${fade})`; ctx.fillRect(0, 0, W, H); }
 }
 
-function drawPlayer() {
-  const { x, y } = player, moving = keys.up || keys.down || keys.left || keys.right;
-  const bob = moving ? Math.abs(Math.sin(player.walk)) * 3 : 0;
-  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, y + 14, 13, 5, 0, 0, 7); ctx.fill();
-  if (IMAGES.ruri) {                       // 추후 이미지가 있으면 사용
-    const im = IMAGES.ruri, h = TILE * 1.3, w = h * im.width / im.height;
-    ctx.drawImage(im, x - w / 2, y + 14 - h - bob, w, h); return;
+const SPRITE = TILE * 1.35;   // 1:1 캐릭터 이미지 표시 크기
+function drawChar(id, x, footY, flip, bob, label, fallback) {
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, footY, 16, 6, 0, 0, 7); ctx.fill();
+  const im = IMAGES[id];
+  if (im) {
+    ctx.save(); ctx.translate(x, 0); if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(im, -SPRITE / 2, footY - SPRITE + 4 - bob, SPRITE, SPRITE);
+    ctx.restore();
+  } else {                                      // 이미지가 없을 때의 임시 도형
+    ctx.fillStyle = fallback || '#888'; ctx.beginPath(); ctx.arc(x, footY - 22 - bob, 18, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffe3c8'; ctx.beginPath(); ctx.arc(x, footY - 20 - bob, 13, 0, 7); ctx.fill();
   }
-  // 임시 루리: 파란 머리 + 얼굴
-  ctx.fillStyle = '#4f7bd9'; ctx.beginPath(); ctx.arc(x, y - 4 - bob, 15, 0, 7); ctx.fill();
-  ctx.fillStyle = '#ffe3c8'; ctx.beginPath(); ctx.arc(x, y - 2 - bob, 11, 0, 7); ctx.fill();
-  ctx.fillStyle = '#333';
-  const fx = player.face[0] * 3, fy = player.face[1] * 2;
-  ctx.beginPath(); ctx.arc(x - 4 + fx, y - 3 - bob + fy, 1.8, 0, 7); ctx.arc(x + 4 + fx, y - 3 - bob + fy, 1.8, 0, 7); ctx.fill();
-  ctx.fillStyle = '#ff7aa8'; ctx.beginPath(); ctx.arc(x + 11, y - 13 - bob, 4, 0, 7); ctx.fill();
   ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = '#fff';
-  ctx.strokeText('루리', x, y - 28 - bob); ctx.fillText('루리', x, y - 28 - bob);
+  ctx.strokeText(label, x, footY - SPRITE + 2 - bob); ctx.fillText(label, x, footY - SPRITE + 2 - bob);
+}
+let facingLeft = false;
+function drawPlayer() {
+  const moving = keys.up || keys.down || keys.left || keys.right;
+  if (player.face[0] < -0.1) facingLeft = true; else if (player.face[0] > 0.1) facingLeft = false;
+  drawChar('ruri', player.x, player.y + 14, facingLeft, moving ? Math.abs(Math.sin(player.walk)) * 3 : 0, '루리', '#4f7bd9');
+}
+function drawNpc(n) {
+  const x = (n.x + 0.5) * TILE, y = (n.y + 0.5) * TILE + 14, d = NPCS[n.id];
+  const near = nearNpc === n, bob = Math.sin(time * 2 + n.x) * 1.5 + (near ? 2 : 0);
+  drawChar(n.id, x, y, player.x < x, bob, d.name + (save.met[n.id] ? '' : ' ❔'), '#c88');
+  if (near && !dialogOpen()) {
+    ctx.font = `${TILE * 0.5}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('💬', x + SPRITE * 0.4, y - SPRITE + 4 + Math.sin(time * 5) * 3);
+  }
+}
+
+// ---------- 호감도 / 대화 ----------
+let nearNpc = null, dlg = null, typeTimer = null;
+const dialogOpen = () => !!dlg;
+const hearts = pts => { const lv = affectionLevel(pts); return '❤️'.repeat(lv) + '🤍'.repeat(5 - lv); };
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+
+function updateNearNpc() {
+  let best = null, bd = TILE * 1.4;
+  for (const n of map.npcs) {
+    const d = Math.hypot((n.x + 0.5) * TILE - player.x, (n.y + 0.5) * TILE - player.y);
+    if (d < bd) { bd = d; best = n; }
+  }
+  nearNpc = best;
+  const h = $('interact-hint');
+  h.classList.toggle('hidden', !best);
+  if (best) h.textContent = `💬 Space / E : ${NPCS[best.id].name}와(과) 대화`;
+  $('btn-act').classList.toggle('near', !!best);
+}
+function tryInteract() { if (!paused && nearNpc && !dialogOpen()) startTalk(nearNpc.id); }
+
+// 호감도를 올리고, 단계가 오르면 단계 번호를 돌려줌
+function addAffection(id, amount) {
+  const before = save.affection[id] || 0, after = Math.min(AFFECTION_MAX, before + amount);
+  save.affection[id] = after; persist(); updateHud();
+  return affectionLevel(after) > affectionLevel(before) ? affectionLevel(after) : 0;
+}
+function dailyLeft(id) { const t = save.talks[id]; return !t || t.d !== today() ? DAILY_GAIN_LIMIT : Math.max(0, DAILY_GAIN_LIMIT - t.n); }
+function useDaily(id) { const t = save.talks[id]; save.talks[id] = t && t.d === today() ? { d: t.d, n: t.n + 1 } : { d: today(), n: 1 }; }
+
+// 대사 한 줄 표시. choices 없으면 '다음' 버튼 하나. 타자 효과.
+function say(speakerId, name, text, choices, onNext) {
+  const npcId = dlg.npcId;
+  $('dlg-portrait').src = `assets/characters/${speakerId}.png`;
+  $('dlg-name').textContent = name;
+  $('dlg-hearts').textContent = hearts(save.affection[npcId] || 0);
+  const box = $('dlg-choices'); box.innerHTML = '';
+  const textEl = $('dlg-text'); textEl.textContent = '';
+  const showChoices = () => {
+    dlg.full = null; box.innerHTML = '';
+    const list = choices && choices.length ? choices : [{ label: '▶ 다음', fn: onNext, cls: 'next' }];
+    dlg.choices = list;
+    list.forEach((c, i) => { const b = document.createElement('button'); b.textContent = (list.length > 1 ? `${i + 1}. ` : '') + c.label; if (c.cls) b.className = c.cls; b.onclick = () => dialogChoose(i); box.appendChild(b); });
+  };
+  dlg.choices = null; let i = 0;
+  dlg.full = () => { clearInterval(typeTimer); textEl.textContent = text; showChoices(); };
+  clearInterval(typeTimer);
+  typeTimer = setInterval(() => { textEl.textContent = text.slice(0, ++i); if (i >= text.length) dlg.full(); }, 28);
+}
+function dialogAdvance() { if (!dlg) return; if (dlg.full) dlg.full(); else if (dlg.choices && dlg.choices.length === 1) dialogChoose(0); }
+function dialogChoose(i) { if (dlg && dlg.choices && dlg.choices[i]) dlg.choices[i].fn(); }
+function closeDialog() { clearInterval(typeTimer); dlg = null; $('dialog').classList.add('hidden'); $('dlg-gain').textContent = ''; updateNearNpc(); }
+
+function startTalk(id) {
+  const n = NPCS[id]; dlg = { npcId: id, last: null }; $('dialog').classList.remove('hidden'); $('interact-hint').classList.add('hidden');
+  const afterIntro = () => menu(true);
+  if (!save.met[id]) {
+    save.met[id] = true; persist();
+    say(id, n.name, n.intro, null, () => {
+      const lv = addAffection(id, GAIN_FIRST_MEET); gainText(GAIN_FIRST_MEET);
+      say('ruri', '루리', `안녕, ${n.name}! 나는 루리야. 잘 부탁해!`, null, () => lv ? levelUp(id, lv, afterIntro) : afterIntro());
+    });
+  } else {
+    const lv = affectionLevel(save.affection[id] || 0);
+    say(id, n.name, n.greet[lv <= 1 ? 0 : lv <= 3 ? 1 : 2], null, () => menu(false));
+  }
+}
+function gainText(v) { const g = $('dlg-gain'); g.textContent = v ? `❤ +${v}` : ''; }
+function menu(first) {
+  const id = dlg.npcId, n = NPCS[id];
+  const left = dailyLeft(id);
+  const text = first ? '무슨 이야기를 할까?' : (left > 0 ? '무슨 이야기를 할까?' : '(오늘은 이미 충분히 이야기했어. 그래도 수다는 언제나 환영!)');
+  say('ruri', '루리', text, [
+    { label: '💬 이야기하기', fn: () => topic() },
+    { label: '👋 또 올게!', fn: () => say(id, n.name, '응, 또 와!', null, closeDialog) },
+  ]);
+}
+function topic() {
+  const id = dlg.npcId, n = NPCS[id];
+  const pool = TOPICS.filter(t => t.id !== dlg.last), t = pool[Math.floor(Math.random() * pool.length)];
+  dlg.last = t.id; gainText(0);
+  say('ruri', '루리', t.ask, t.choices.map(c => ({ label: c.text, fn: () => react(t, c) })));
+}
+function react(t, c) {
+  const id = dlg.npcId, n = NPCS[id], loved = n.likes[t.id] === c.tag;
+  let gain = 0, lv = 0;
+  if (dailyLeft(id) > 0) { gain = loved ? GAIN_LOVE : GAIN_OK; useDaily(id); lv = addAffection(id, gain); }
+  gainText(gain); sfx(loved ? 880 : 660, .15, 'triangle');
+  const tail = gain ? '' : '\n(오늘은 호감도가 더 오르지 않아요. 내일 또 와 주세요!)';
+  say(id, n.name, (loved ? n.love : n.ok) + tail, null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
+}
+function levelUp(id, lv, done) {
+  const n = NPCS[id]; sfx(1200, .3, 'triangle');
+  toast(`💖 ${n.name}와(과)의 관계가 '${LEVEL_NAMES[lv]}'이(가) 되었어요!`);
+  const ev = NPC_EVENTS.find(e => e.level === lv);
+  if (!ev || save.events[`${id}:${ev.id}`]) return done();
+  save.events[`${id}:${ev.id}`] = true; persist();
+  const lines = ev.lines(n.name), step = k => k >= lines.length ? done() : say(id, n.name, lines[k], null, () => step(k + 1));
+  step(0);
 }
 
 // ---------- 시작 ----------
@@ -391,5 +536,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();

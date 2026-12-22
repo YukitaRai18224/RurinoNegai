@@ -22,7 +22,9 @@
 <div id="panel" class="hidden">
   <h2>마을 목록</h2>
   <ul id="region-list"></ul>
-  <p class="hint">이동: 방향키 / WASD · 문(포털)에 들어가면 마을을 이동해요</p>
+  <h2>친구들</h2>
+  <ul id="friend-list"></ul>
+  <p class="hint">이동: 방향키 / WASD · 대화: Space / E · 문(포털)에 들어가면 마을 이동</p>
   <button id="btn-reset">처음부터 다시</button>
   <button id="btn-close">닫기</button>
 </div>
@@ -35,6 +37,17 @@
   </div>
 </div>
 
+<div id="interact-hint" class="hidden"></div>
+<div id="dialog" class="hidden">
+  <img id="dlg-portrait" alt="">
+  <div class="dlg-main">
+    <div class="dlg-head"><b id="dlg-name"></b> <span id="dlg-hearts"></span> <span id="dlg-gain"></span></div>
+    <div id="dlg-text"></div>
+    <div id="dlg-choices"></div>
+  </div>
+</div>
+<button id="btn-act">💬</button>
+
 <div id="dpad">
   <button data-k="up">▲</button>
   <button data-k="left">◀</button>
@@ -43,6 +56,7 @@
 </div>
 
 <script src="js/data.js"></script>
+<script src="js/npcs.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

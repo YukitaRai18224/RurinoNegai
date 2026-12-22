@@ -32,3 +32,23 @@ canvas { display: block; width: 100vw; height: 100vh; }
 #dpad button { border: 0; border-radius: 12px; background: rgba(255,255,255,.35); font-size: 22px; color: #fff; }
 #dpad [data-k=up] { grid-area: up; } #dpad [data-k=left] { grid-area: left; } #dpad [data-k=right] { grid-area: right; } #dpad [data-k=down] { grid-area: down; }
 @media (pointer: coarse) { #dpad { display: grid; } }
+
+#panel { max-height: calc(100vh - 80px); overflow-y: auto; }
+#friend-list { list-style: none; padding: 0; margin: 0 0 8px; }
+#friend-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid #eadfc8; font-size: 14px; }
+#friend-list img { width: 34px; height: 34px; border-radius: 50%; background: #e9e2d0; }
+#friend-list .fl-name { flex: 1; } #friend-list .fl-lv { font-size: 11px; color: #888; display: block; }
+
+#interact-hint { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: rgba(20,24,40,.8); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 14px; pointer-events: none; }
+#btn-act { position: fixed; right: 18px; bottom: 30px; width: 76px; height: 76px; border-radius: 50%; border: 0; background: rgba(255,255,255,.55); font-size: 32px; display: none; }
+#btn-act.near { background: #ffd166; box-shadow: 0 0 18px #ffd166; }
+@media (pointer: coarse) { #btn-act { display: block; } #btn-act.hidden { display: block; } #interact-hint { display: none; } }
+
+#dialog { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(760px, calc(100vw - 20px)); display: flex; gap: 12px; align-items: flex-end; background: rgba(255,250,240,.96); color: #333; border-radius: 18px; padding: 12px 16px; box-shadow: 0 8px 30px rgba(0,0,0,.5); z-index: 5; }
+#dlg-portrait { width: 96px; height: 96px; flex: none; margin-top: -48px; filter: drop-shadow(0 4px 4px rgba(0,0,0,.3)); }
+.dlg-main { flex: 1; min-width: 0; }
+.dlg-head { font-size: 15px; margin-bottom: 4px; } #dlg-hearts { font-size: 13px; margin-left: 6px; } #dlg-gain { color: #d6457a; font-weight: 700; margin-left: 6px; }
+#dlg-text { min-height: 44px; font-size: 16px; line-height: 1.5; white-space: pre-wrap; }
+#dlg-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#dlg-choices button { border: 0; background: #7b8cde; color: #fff; padding: 8px 14px; border-radius: 10px; cursor: pointer; font-size: 15px; }
+#dlg-choices button.next { background: #bbb; }
