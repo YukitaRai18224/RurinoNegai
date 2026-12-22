@@ -10,46 +10,46 @@ const KEY_TOWNS = ['festival', 'ghost', 'amusement'];
 // gates: 문 위치(x,y 타일), dir: 문에서 나올 때 서는 방향
 const REGIONS = {
   rain: {
-    name: '비가 내리는 마을', icon: '☔', w: 40, h: 28, stars: 25,
+    name: '비가 내리는 마을', icon: '☔', w: 60, h: 42, stars: 25,
     ground: ['#6f8fa3', '#6a8a9e'], path: '#8aa6b6', decor: ['🌳', '🌲', '🏠', '🪨', '🌷'], density: 0.10,
-    ambient: 'rain', start: [20, 14],
+    ambient: 'rain', start: [30, 21],
     gates: [
-      { to: 'cats',      x: 3,  y: 13, dir: [1, 0] },
-      { to: 'festival',  x: 12, y: 2,  dir: [0, 1] },
-      { to: 'ghost',     x: 27, y: 2,  dir: [0, 1] },
-      { to: 'amusement', x: 36, y: 13, dir: [-1, 0] },
-      { to: 'sky',       x: 20, y: 25, dir: [0, -1] },
+      { to: 'cats',      x: 3,  y: 20, dir: [1, 0] },
+      { to: 'festival',  x: 18, y: 2,  dir: [0, 1] },
+      { to: 'ghost',     x: 41, y: 2,  dir: [0, 1] },
+      { to: 'amusement', x: 56, y: 20, dir: [-1, 0] },
+      { to: 'sky',       x: 30, y: 38, dir: [0, -1] },
     ],
   },
   cats: {
-    name: '고양이들의 마을', icon: '🐱', w: 32, h: 22, stars: 15,
+    name: '고양이들의 마을', icon: '🐱', w: 48, h: 32, stars: 15,
     ground: ['#e0bf8a', '#dbb985'], path: '#efd7ad', decor: ['🏡', '🌳', '📦', '🪴', '🐟'], density: 0.09,
     ambient: 'paws',
-    gates: [{ to: 'rain', x: 2, y: 11, dir: [1, 0] }],
+    gates: [{ to: 'rain', x: 2, y: 16, dir: [1, 0] }],
   },
   festival: {
-    name: '축제가 열리는 마을', icon: '🏮', w: 32, h: 22, stars: 15,
+    name: '축제가 열리는 마을', icon: '🏮', w: 48, h: 32, stars: 15,
     ground: ['#d89b6a', '#d39565'], path: '#ecc08f', decor: ['🏮', '🎪', '🎋', '🍡', '🎏'], density: 0.10,
     ambient: 'confetti',
-    gates: [{ to: 'rain', x: 16, y: 19, dir: [0, -1] }],
+    gates: [{ to: 'rain', x: 24, y: 29, dir: [0, -1] }],
   },
   ghost: {
-    name: '유령이 사는 마을', icon: '👻', w: 32, h: 22, stars: 15,
+    name: '유령이 사는 마을', icon: '👻', w: 48, h: 32, stars: 15,
     ground: ['#56507a', '#514b75'], path: '#7a73a3', decor: ['🪦', '🌲', '🕯️', '🏚️', '🦇'], density: 0.11,
     ambient: 'ghosts',
-    gates: [{ to: 'rain', x: 16, y: 2, dir: [0, 1] }],
+    gates: [{ to: 'rain', x: 24, y: 2, dir: [0, 1] }],
   },
   amusement: {
-    name: '놀이공원이 있는 마을', icon: '🎡', w: 32, h: 22, stars: 15,
+    name: '놀이공원이 있는 마을', icon: '🎡', w: 48, h: 32, stars: 15,
     ground: ['#86c276', '#7fbb70'], path: '#e8dcae', decor: ['🎡', '🎠', '🎪', '🎈', '🌳'], density: 0.09,
     ambient: 'balloons',
-    gates: [{ to: 'rain', x: 29, y: 11, dir: [-1, 0] }],
+    gates: [{ to: 'rain', x: 45, y: 16, dir: [-1, 0] }],
   },
   sky: {
-    name: '하늘의 성', icon: '🏰', w: 32, h: 22, stars: 15,
+    name: '하늘의 성', icon: '🏰', w: 48, h: 32, stars: 15,
     ground: ['#cde9ff', '#c4e2fb'], path: '#ffffff', decor: ['☁️', '🏰', '⛲', '🪽', '🌈'], density: 0.09,
     ambient: 'sparkle',
-    gates: [{ to: 'rain', x: 16, y: 2, dir: [0, 1] }],
+    gates: [{ to: 'rain', x: 24, y: 2, dir: [0, 1] }],
   },
 };
 const REGION_ORDER = ['rain', 'cats', 'festival', 'ghost', 'amusement', 'sky'];

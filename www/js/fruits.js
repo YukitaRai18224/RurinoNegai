@@ -6,7 +6,7 @@ const FRUITS = {
   peach:  { name: '복숭아', icon: '🍑', buff: '가장 가까운 별 방향 표시' },
 };
 const FRUIT_ORDER = Object.keys(FRUITS);
-const FRUIT_SPOTS = { rain: 10, cats: 6, festival: 6, ghost: 6, amusement: 6, sky: 6 };  // 마을별 과일 나무 수
+const FRUIT_SPOTS = { rain: 14, cats: 9, festival: 9, ghost: 9, amusement: 9, sky: 9 };  // 마을별 과일 나무 수
 const FRUIT_REGROW_SEC = 180;   // 딴 나무에 열매가 다시 열리는 시간(초, 실제 시간 기준)
 const FRUIT_MAX = 99;           // 종류별 최대 보유 수
 const BUFF_SEC = 60;            // 먹었을 때 효과 지속 시간(초)
