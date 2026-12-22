@@ -58,3 +58,13 @@ canvas { display: block; width: 100vw; height: 100vh; }
 #narration p { font-size: 20px; line-height: 1.8; margin: 0 0 22px; text-shadow: 0 2px 8px rgba(0,0,0,.6); animation: nfade 1.4s ease both; }
 #narration button { border: 0; background: rgba(255,255,255,.2); color: #fff; padding: 8px 26px; border-radius: 999px; font-size: 15px; cursor: pointer; }
 @keyframes nfade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.pill.btn + .pill.btn { margin-left: 0; }
+.pill.buff { background: rgba(214,120,60,.85); font-size: 13px; }
+#inv { position: fixed; top: 60px; right: 10px; width: 300px; max-width: calc(100vw - 20px); background: #fffaf0; color: #333; border-radius: 16px; padding: 18px 22px; box-shadow: 0 10px 40px rgba(0,0,0,.5); z-index: 4; }
+#inv h2 { margin: 0 0 10px; font-size: 18px; }
+#inv-list { list-style: none; padding: 0; margin: 0 0 8px; }
+#inv-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #eadfc8; font-size: 14px; }
+#inv-list .ic { font-size: 26px; } #inv-list .nm { flex: 1; } #inv-list small { display: block; color: #888; font-size: 11px; }
+#inv button { border: 0; background: #7b8cde; color: #fff; padding: 6px 12px; border-radius: 10px; cursor: pointer; font-size: 14px; }
+#inv button:disabled { background: #ccc; cursor: default; }

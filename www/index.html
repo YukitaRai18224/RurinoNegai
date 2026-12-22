@@ -13,6 +13,9 @@
   <div class="pill" id="hud-stars">⭐ <b id="total-stars">0</b> / 100</div>
   <div class="pill" id="hud-region"></div>
   <div class="pill small" id="hud-next"></div>
+  <div class="pill" id="hud-fruit"></div>
+  <div class="pill buff hidden" id="hud-buff"></div>
+  <button class="pill btn" id="btn-inv" title="가방 (I)">🎒</button>
   <button class="pill btn" id="btn-panel" title="마을 목록">📖</button>
 </div>
 
@@ -27,6 +30,13 @@
   <p class="hint">이동: 방향키 / WASD · 대화: Space / E · 문(포털)에 들어가면 마을 이동</p>
   <button id="btn-reset">처음부터 다시</button>
   <button id="btn-close">닫기</button>
+</div>
+
+<div id="inv" class="hidden">
+  <h2>🎒 가방</h2>
+  <ul id="inv-list"></ul>
+  <p class="hint">나무에서 과일을 채집해요. 먹으면 잠깐 효과가 생기고, NPC에게 대화 메뉴의 🎁로 선물할 수 있어요. (열기/닫기: I)</p>
+  <button id="inv-close">닫기</button>
 </div>
 
 <div id="modal" class="hidden">
@@ -58,6 +68,7 @@
 
 <script src="js/data.js"></script>
 <script src="js/npcs.js"></script>
+<script src="js/fruits.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

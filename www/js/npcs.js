@@ -106,3 +106,5 @@ const NPC_EVENTS = [
 ];
 
 function affectionLevel(points) { return Math.min(5, Math.floor(points / AFFECTION_PER_LEVEL)); }
+
+// 선물 반응: js/fruits.js 의 FAVORITE_FRUIT 와 NPC 의 love / ok 대사를 재사용합니다.

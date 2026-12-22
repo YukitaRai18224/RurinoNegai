@@ -25,7 +25,7 @@ const $ = id => document.getElementById(id);
 
 // ---------- 저장 상태 ----------
 let save = loadSave();
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -116,6 +116,16 @@ function buildRegion(id) {
     if (pos) { npcs.push({ id: nid, x: pos[0], y: pos[1] }); taken.add(pos[0] + ',' + pos[1]); }
   }
 
+  // 과일 나무: 별/NPC와 다른 난수 사용(기존 배치 불변). 가능하면 4종류가 모두 나오게 순환 배정
+  const frr = mulberry32(hashStr(id + 'fruit')), fruits = [];
+  const fCand = reach.filter(([x, y]) => !taken.has(x + ',' + y) && gates.every(g => Math.abs(g.x - x) + Math.abs(g.y - y) >= 3) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) > 2);
+  for (let i = fCand.length - 1; i > 0; i--) { const j = Math.floor(frr() * (i + 1)); [fCand[i], fCand[j]] = [fCand[j], fCand[i]]; }
+  const off = Math.floor(frr() * FRUIT_ORDER.length);
+  for (const c of fCand) {
+    if (fruits.length >= (FRUIT_SPOTS[id] || 0)) break;
+    if (fruits.every(f => Math.abs(f.x - c[0]) + Math.abs(f.y - c[1]) >= 4)) { fruits.push({ x: c[0], y: c[1], fruit: FRUIT_ORDER[(off + fruits.length) % FRUIT_ORDER.length] }); taken.add(c[0] + ',' + c[1]); }
+  }
+
   // 정적 레이어(바닥/장식)를 미리 그려둠
   const cv = document.createElement('canvas'); cv.width = w * TILE; cv.height = h * TILE;
   const c = cv.getContext('2d');
@@ -130,7 +140,7 @@ function buildRegion(id) {
     c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(x * TILE + TILE / 2, y * TILE + TILE * 0.82, TILE * 0.32, TILE * 0.12, 0, 0, 7); c.fill();
     c.fillStyle = '#000'; c.fillText(deco[y][x], x * TILE + TILE / 2, y * TILE + TILE / 2);
   }
-  return (mapCache[id] = { def, w, h, solid, stars, gates, npcs, spawn, layer: cv });
+  return (mapCache[id] = { def, w, h, solid, stars, gates, npcs, fruits, spawn, layer: cv });
 }
 
 // ---------- 게임 상태 ----------
@@ -143,7 +153,7 @@ function enterRegion(id, spawnTile, announce = true) {
   save.region = id; region = id; map = buildRegion(id);
   const [sx, sy] = spawnTile || map.spawn;
   player = { x: (sx + 0.5) * TILE, y: (sy + 0.5) * TILE, face: [0, 1], walk: 0 };
-  initParticles(); persist(); updateHud(); nearNpc = null;
+  initParticles(); persist(); updateHud(); nearNpc = null; nearFruit = null;
   if (announce) showBanner(`${map.def.icon} ${map.def.name}`);
   if (REGION_INTRO[id] && !save.seen[id]) showNarration(id);
 }
@@ -168,6 +178,7 @@ addEventListener('keydown', e => {
     return;
   }
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = true; e.preventDefault(); }
+  else if (e.code === 'KeyI' && !e.repeat) { toggleInv(); e.preventDefault(); }
   else if (['Space', 'Enter', 'KeyE'].includes(e.code) && !e.repeat) { tryInteract(); e.preventDefault(); }
 });
 addEventListener('keyup', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
@@ -213,12 +224,12 @@ function updateHud() {
   const goals = [[CAT_UNLOCK_STARS, '고양이들의 마을'], ...KEY_THRESHOLDS.map(k => [k, '열쇠']), [SKY_UNLOCK_STARS, '하늘의 성']];
   const next = goals.find(([n]) => t < n);
   $('hud-next').textContent = next ? `다음 보상: ${next[1]} (별 ${next[0]}개)` : '모든 보상을 받았어요!';
-  renderPanel();
+  renderPanel(); renderInv();
 }
 function renderPanel() {
   $('friend-list').innerHTML = NPC_ORDER.map(id => {
     const n = NPCS[id], met = save.met[id], pts = save.affection[id] || 0, lv = affectionLevel(pts);
-    return `<li><img src="assets/characters/${id}.png" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'} <small>${REGIONS[n.region].icon}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
+    return `<li><img src="assets/characters/${id}.png" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'} <small>${REGIONS[n.region].icon}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX + (save.likesKnown[id] ? ' · 좋아하는 과일 ' + FRUITS[save.likesKnown[id]].icon : '') : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
   }).join('');
   $('region-list').innerHTML = REGION_ORDER.map(id => {
     const d = REGIONS[id], open = isOpen(id);
@@ -258,7 +269,7 @@ function collectStars() {
   map.stars.forEach((s, i) => {
     if (got.includes(i)) return;
     const dx = (s.x + 0.5) * TILE - player.x, dy = (s.y + 0.5) * TILE - player.y;
-    if (dx * dx + dy * dy < (TILE * 0.55) ** 2) {
+    if (dx * dx + dy * dy < (TILE * 0.55 * (buffOn('banana') ? 1.9 : 1)) ** 2) {
       const before = totalStars();
       got.push(i); sfx(980 + got.length * 12, .15);
       const after = totalStars();
@@ -308,11 +319,11 @@ function update(dt) {
   let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
   if (dx || dy) {
     const l = Math.hypot(dx, dy); dx /= l; dy /= l; player.face = [dx, dy]; player.walk += dt * 10;
-    const nx = player.x + dx * SPEED * dt, ny = player.y + dy * SPEED * dt;
+    const sp = SPEED * (buffOn('apple') ? 1.3 : 1), nx = player.x + dx * sp * dt, ny = player.y + dy * sp * dt;
     if (!blocked(nx, player.y)) player.x = nx;
     if (!blocked(player.x, ny)) player.y = ny;
   }
-  collectStars(); checkGates(); updateNearNpc();
+  collectStars(); checkGates(); updateNearNpc(); updateBuffHud();
 }
 
 // ---------- 분위기 파티클 ----------
@@ -396,8 +407,10 @@ function render() {
   });
 
   const actors = map.npcs.map(n => ({ y: (n.y + 0.5) * TILE + 14, draw: () => drawNpc(n) }));
+  map.fruits.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 14, draw: () => drawFruitSpot(f, i) }));
   actors.push({ y: player.y + 14, draw: drawPlayer });
   actors.sort((a, b) => a.y - b.y).forEach(a => a.draw());
+  if (buffOn('peach')) drawRadar();
   ctx.restore();
 
   ctx.save(); ctx.scale(1, 1);
@@ -444,18 +457,93 @@ const hearts = pts => { const lv = affectionLevel(pts); return '❤️'.repeat(l
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 
 function updateNearNpc() {
-  let best = null, bd = TILE * 1.4;
+  const mul = buffOn('orange') ? 1.6 : 1;
+  let best = null, bd = TILE * 1.4 * mul;
   for (const n of map.npcs) {
     const d = Math.hypot((n.x + 0.5) * TILE - player.x, (n.y + 0.5) * TILE - player.y);
     if (d < bd) { bd = d; best = n; }
   }
   nearNpc = best;
-  const h = $('interact-hint');
-  h.classList.toggle('hidden', !best);
-  if (best) h.textContent = `💬 Space / E : ${NPCS[best.id].name}와(과) 대화`;
-  $('btn-act').classList.toggle('near', !!best);
+  let bf = null, fd = TILE * 1.2 * mul;
+  map.fruits.forEach((f, i) => {
+    const d = Math.hypot((f.x + 0.5) * TILE - player.x, (f.y + 0.5) * TILE - player.y);
+    if (d < fd) { fd = d; bf = { f, i }; }
+  });
+  nearFruit = bf && (!best || fd < bd) ? bf : null;     // NPC와 나무가 둘 다 가까우면 더 가까운 쪽
+  if (nearFruit) nearNpc = null;
+  const h = $('interact-hint'), target = nearNpc || nearFruit;
+  h.classList.toggle('hidden', !target);
+  if (nearNpc) h.textContent = `💬 Space / E : ${NPCS[nearNpc.id].name}와(과) 대화`;
+  else if (nearFruit) { const fr = FRUITS[nearFruit.f.fruit]; h.textContent = fruitReady(nearFruit.i) ? `${fr.icon} Space / E : ${fr.name} 채집` : `🌱 ${fr.name} 나무 (열매가 다시 자라는 중)`; }
+  $('btn-act').classList.toggle('near', !!target);
 }
-function tryInteract() { if (!paused && !narrationOpen() && nearNpc && !dialogOpen()) startTalk(nearNpc.id); }
+function tryInteract() {
+  if (paused || narrationOpen() || dialogOpen()) return;
+  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i);
+}
+
+// ---------- 과일 채집 / 가방 / 버프 ----------
+let nearFruit = null;
+const buffs = {};                                   // 과일 id -> 끝나는 게임 시간(초)
+const buffOn = id => (buffs[id] || 0) > time;
+const fruitKey = i => `${region}:${i}`;
+const fruitReady = i => (save.fruitReady[fruitKey(i)] || 0) <= Date.now();
+const count = f => save.inventory[f] || 0;
+function gather(i) {
+  const f = map.fruits[i], fr = FRUITS[f.fruit];
+  if (!fruitReady(i)) {
+    const left = Math.ceil(((save.fruitReady[fruitKey(i)] || 0) - Date.now()) / 60000);
+    return toast(`🌱 열매가 아직 자라는 중이에요 (약 ${Math.max(1, left)}분 뒤)`);
+  }
+  const n = 1 + (Math.random() < 0.4 ? 1 : 0), got = Math.min(n, FRUIT_MAX - count(f.fruit));
+  if (got <= 0) return toast(`${fr.icon} ${fr.name}을(를) 더 들 수 없어요 (최대 ${FRUIT_MAX}개)`);
+  save.inventory[f.fruit] = count(f.fruit) + got;
+  save.fruitReady[fruitKey(i)] = Date.now() + FRUIT_REGROW_SEC * 1000;
+  persist(); updateHud(); updateNearNpc(); sfx(740, .12, 'triangle');
+  toast(`${fr.icon} ${fr.name} +${got}`);
+}
+function eatFruit(f) {
+  if (count(f) <= 0) return;
+  save.inventory[f] = count(f) - 1; buffs[f] = time + BUFF_SEC; persist(); updateHud();
+  toast(`${FRUITS[f].icon} 냠냠! ${FRUITS[f].name}을(를) 먹었어요 — ${FRUITS[f].buff} (${BUFF_SEC}초)`); sfx(1040, .2, 'triangle');
+}
+function renderInv() {
+  $('hud-fruit').textContent = FRUIT_ORDER.map(f => `${FRUITS[f].icon}${count(f)}`).join(' ');
+  $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('');
+}
+$('inv-list').addEventListener('click', e => { const b = e.target.closest('[data-eat]'); if (b) eatFruit(b.dataset.eat); });
+function toggleInv(force) {
+  const open = force !== undefined ? force : $('inv').classList.contains('hidden');
+  $('inv').classList.toggle('hidden', !open); if (open) $('panel').classList.add('hidden');
+}
+$('btn-inv').onclick = () => toggleInv(); $('inv-close').onclick = () => toggleInv(false);
+$('btn-panel').addEventListener('click', () => { if (!$('panel').classList.contains('hidden')) $('inv').classList.add('hidden'); });
+let buffHudKey = '';
+function updateBuffHud() {
+  const act = FRUIT_ORDER.filter(buffOn).map(f => `${FRUITS[f].icon} ${Math.ceil(buffs[f] - time)}초`);
+  const k = act.join(' · ');
+  if (k !== buffHudKey) { buffHudKey = k; $('hud-buff').textContent = k; $('hud-buff').classList.toggle('hidden', !k); }
+}
+function drawFruitSpot(f, i) {
+  const x = (f.x + 0.5) * TILE, y = (f.y + 0.5) * TILE + 14, ready = fruitReady(i);
+  ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(x, y, 18, 6, 0, 0, 7); ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000';
+  ctx.font = `${TILE * 1.0}px serif`; ctx.globalAlpha = ready ? 1 : .75; ctx.fillText('🌳', x, y - 20); ctx.globalAlpha = 1;
+  if (ready) {
+    ctx.font = `${TILE * 0.38}px serif`;
+    [[-13, -28], [11, -22], [-2, -38]].forEach(([ox, oy], k) => ctx.fillText(FRUITS[f.fruit].icon, x + ox, y + oy + Math.sin(time * 2 + k + i) * 1.2));
+  }
+  if (nearFruit && nearFruit.i === i && !dialogOpen()) { ctx.font = `${TILE * 0.45}px serif`; ctx.fillText(ready ? '✋' : '🌱', x, y - TILE * 1.05 + Math.sin(time * 5) * 3); }
+}
+function drawRadar() {          // 복숭아 효과: 가장 가까운 남은 별 방향 화살표
+  const got = save.collected[region] || []; let best = null, bd = 1e9;
+  map.stars.forEach((s, i) => { if (got.includes(i)) return; const d = Math.hypot((s.x + .5) * TILE - player.x, (s.y + .5) * TILE - player.y); if (d < bd) { bd = d; best = s; } });
+  if (!best || bd < TILE * 2) return;
+  const a = Math.atan2((best.y + .5) * TILE - player.y, (best.x + .5) * TILE - player.x);
+  ctx.save(); ctx.translate(player.x + Math.cos(a) * 62, player.y - 10 + Math.sin(a) * 62); ctx.rotate(a);
+  ctx.fillStyle = 'rgba(255,214,90,.95)'; ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-8, -9); ctx.lineTo(-4, 0); ctx.lineTo(-8, 9); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+}
 
 // 호감도를 올리고, 단계가 오르면 단계 번호를 돌려줌
 function addAffection(id, amount) {
@@ -510,8 +598,30 @@ function menu(first) {
   const text = first ? '무슨 이야기를 할까?' : (left > 0 ? '무슨 이야기를 할까?' : '(오늘은 이미 충분히 이야기했어. 그래도 수다는 언제나 환영!)');
   say('ruri', '루리', text, [
     { label: '💬 이야기하기', fn: () => topic() },
+    { label: '🎁 선물하기', fn: () => giftMenu() },
     { label: '👋 또 올게!', fn: () => say(id, n.name, '응, 또 와!', null, closeDialog) },
   ]);
+}
+function giftLeft(id) { const g = save.gifts[id]; return !g || g.d !== today() ? GIFT_DAILY_LIMIT : Math.max(0, GIFT_DAILY_LIMIT - g.n); }
+function giftMenu() {
+  const id = dlg.npcId, owned = FRUIT_ORDER.filter(f => count(f) > 0);
+  if (!owned.length) return say('ruri', '루리', '(선물할 과일이 없네… 나무에서 열매를 따 와야겠다!)', null, () => menu(false));
+  say('ruri', '루리', '어떤 과일을 선물할까?', [
+    ...owned.map(f => ({ label: `${FRUITS[f].icon} ${FRUITS[f].name} (${count(f)})`, fn: () => giveFruit(f) })),
+    { label: '취소', fn: () => menu(false), cls: 'next' },
+  ]);
+}
+function giveFruit(f) {
+  const id = dlg.npcId, n = NPCS[id], fr = FRUITS[f];
+  if (giftLeft(id) <= 0)      // 한도 초과: 과일은 소모하지 않음
+    return say(id, n.name, `${fr.icon} 마음은 정말 고마워. 그런데 오늘은 이미 충분히 받았어. 아껴 뒀다가 내일 줘!`, null, () => menu(false));
+  save.inventory[f] = count(f) - 1;
+  const g = save.gifts[id]; save.gifts[id] = g && g.d === today() ? { d: g.d, n: g.n + 1 } : { d: today(), n: 1 };
+  const loved = FAVORITE_FRUIT[id] === f, gain = loved ? GIFT_LOVE : GIFT_OK;
+  if (loved) save.likesKnown[id] = f;
+  const lv = addAffection(id, gain); gainText(gain); sfx(loved ? 1000 : 700, .2, 'triangle');
+  const pre = loved ? `${fr.icon} 어, 이거 내가 제일 좋아하는 과일이야!\n` : `${fr.icon} ${fr.name}, 고마워!\n`;
+  say(id, n.name, pre + (loved ? n.love : n.ok), null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
 }
 function topic() {
   const id = dlg.npcId, n = NPCS[id];
@@ -549,5 +659,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();
