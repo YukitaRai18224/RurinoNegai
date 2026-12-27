@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, gt: START_GT, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -232,6 +232,7 @@ function startFade(cb) { fadeDir = 1; fadeCb = cb; paused = true; }
 // ---------- 입력 ----------
 const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 addEventListener('keydown', e => {
+  if (concert) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) { if (!e.repeat) concertWave(); } else if (e.code === 'Escape' && concert.phase !== 'end') { concert.phase = 'end'; leaveConcert(); } e.preventDefault(); return; }
   if (narrationOpen()) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) closeNarration(); e.preventDefault(); return; }
   if (shopOpen()) { if (e.code === 'Escape') closeShop(); e.preventDefault(); return; }
   if (!$('timeslip').classList.contains('hidden')) { if (e.code === 'Escape' || e.code === 'KeyT') closeSlip(); e.preventDefault(); return; }
@@ -247,7 +248,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-$('btn-act').addEventListener('pointerdown', e => { e.preventDefault(); dialogOpen() ? dialogAdvance() : tryInteract(); });
+$('btn-act').addEventListener('pointerdown', e => { e.preventDefault(); if (concert) return concertWave(); dialogOpen() ? dialogAdvance() : tryInteract(); });
 document.querySelectorAll('#dpad button').forEach(b => {
   const k = b.dataset.k;
   const on = e => { keys[k] = true; e.preventDefault(); }, off = () => { keys[k] = false; };
@@ -385,6 +386,7 @@ function update(dt) {
     if (fade >= 1 && fadeDir > 0) { fade = 1; fadeDir = -1; fadeCb && fadeCb(); }
     else if (fade <= 0 && fadeDir < 0) { fade = 0; fadeDir = 0; paused = false; }
   }
+  if (concert) { updateConcert(dt); return; }
   updateParticles(dt);
   if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden') || !$('timeslip').classList.contains('hidden')) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
   advanceTime(dt);
@@ -418,10 +420,12 @@ function advanceTime(dt) {
   if ((saveTick += dt) > 5) { saveTick = 0; persist(); }
   const c = calOf(save.gt);
   if (c.minute !== cal.minute || c.dayIndex !== cal.dayIndex) {
-    const newDay = c.dayIndex !== cal.dayIndex, newSeason = c.season !== cal.season || c.year !== cal.year;
+    const cal0 = cal, newDay = c.dayIndex !== cal.dayIndex, newSeason = c.season !== cal.season || c.year !== cal.year;
     cal = c; updateClock();
     if (newSeason) showBanner(`${SEASONS[c.season].icon} ${SEASONS[c.season].name}이(가) 찾아왔어요`);
     else if (newDay && c.hour < 1) toast(`📅 ${c.month}월 ${c.day}일이 되었어요`);
+    if (newDay && c.day === CONCERT_DAY) setTimeout(() => showBanner(`🎤 오늘은 팡파레 콘서트 날! 입장 17:00~18:00${CONCERT_FREE_MONTHS.includes(c.month) ? ' · 야미에게 무료 티켓' : ''}`), 600);
+    else if (!newDay && c.day === CONCERT_DAY && c.minute >= CONCERT_OPEN && cal0.minute < CONCERT_OPEN) showBanner('🎤 콘서트 입장 시작! 축제 마을의 블루에게 가 보세요');
   }
 }
 function updateClock() {
@@ -516,6 +520,7 @@ function resize() {
 addEventListener('resize', resize);
 
 function render() {
+  if (concert) { ctx.setTransform(1, 0, 0, 1, 0, 0); drawConcert(); if (fade > 0) { ctx.fillStyle = 'rgba(0,0,0,' + fade + ')'; ctx.fillRect(0, 0, canvas.width, canvas.height); } return; }
   const W = canvas.width, H = canvas.height, z = canvas.dpr;
   const mw = map.w * TILE * z, mh = map.h * TILE * z;
   const cx = mw <= W ? (mw - W) / 2 : Math.max(0, Math.min(mw - W, player.x * z - W / 2));
@@ -640,6 +645,7 @@ function updateNearNpc() {
   else if (nearFruit) { const fr = FRUITS[nearFruit.f.fruit]; h.textContent = fruitReady(nearFruit.i) ? `${fr.icon} Space / E : ${fr.name} 채집` : `🌱 ${fr.name} 나무 (열매가 다시 자라는 중)`; }
   $('btn-act').classList.toggle('near', !!target);
 }
+canvas.addEventListener('pointerdown', () => { if (concert) concertWave(); });
 function tryInteract() {
   if (paused || narrationOpen() || dialogOpen()) return;
   if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i);
@@ -810,6 +816,8 @@ function menu(first) {
     { label: '🎁 선물하기', fn: () => giftMenu() },
   ];
   if (id === 'chief') choices.push({ label: '🛒 상점', fn: () => say('chief', n.name, '……필요한 게 있으면 골라 봐. 과일은 비싸게 사고 싸게 파는 게 장사의 기본이니까, 이해해 줘.', null, openShop) });
+  if (id === 'blue') choices.push({ label: '🎫 콘서트', fn: () => concertDesk() });
+  if (id === 'yami' && isConcertDay() && isFreeConcert()) choices.push({ label: '🎫 콘서트 티켓', fn: () => yamiTicket() });
   if (n.goods) choices.push({ label: `🎤 ${OUTFITS[n.goods.item].name}`, fn: () => goodsMenu() });
   choices.push({ label: '👋 또 올게!', fn: () => say(id, n.name, '응, 또 와!', null, closeDialog) });
   say('ruri', '루리', text, choices);
@@ -918,6 +926,146 @@ function levelUp(id, lv, done) {
   step(0);
 }
 
+// ---------- 팡파레 콘서트 ----------
+let concert = null;          // { phase: 'wait'|'show', t, swing, combo, best, good, waves, pops, sparks }
+const isConcertDay = () => cal.day === CONCERT_DAY;
+const isFreeConcert = () => CONCERT_FREE_MONTHS.includes(cal.month);
+const dayKey = () => Math.floor(save.gt / 1440);
+const hasStick = () => !!save.wardrobe.light_stick;
+function nextConcertText() {
+  const mi = cal.day < CONCERT_DAY ? cal.mi : (cal.mi + 1) % 12, m = MONTHS[mi][0];
+  return `${m}월 ${CONCERT_DAY}일 오후 6시` + (CONCERT_FREE_MONTHS.includes(m) ? ' (이 달은 야미가 무료 티켓을 나눠 준대요!)' : ` (입장료 ${CONCERT_PRICE} 코인)`);
+}
+// 블루의 '콘서트' 메뉴 — 입장 접수
+function concertDesk() {
+  const id = dlg.npcId, n = NPCS[id], back = () => menu(false), k = dayKey();
+  const talk = (t, ch) => say(id, n.name, t, ch, back);
+  if (!isConcertDay()) return talk(`다음 「팡파레」 콘서트는 ${nextConcertText()}. 매달 12일에 열려요! 입장은 오후 5시부터 6시까지예요.`);
+  if (save.concertsSeen[k]) return talk('오늘 공연 와 줘서 고마워! 다음 콘서트도 기대해 줘!');
+  if (cal.minute < CONCERT_OPEN) return talk('오늘이 바로 콘서트 날이야! 입장은 오후 5시부터니까 조금만 기다려 줘!');
+  if (cal.minute >= CONCERT_START) return talk('아… 공연은 이미 시작해서 입장할 수 없어. 다음 달에 꼭 보러 와 줘!');
+  const enter = () => say(id, n.name, '어서 와! 무대 앞으로 안내해 줄게. 응원봉이 있으면 같이 흔들어 줘!', null, () => enterConcert());
+  if (save.tickets[k]) return say(id, n.name, '티켓 확인했어! 입장해도 돼.', null, enter);
+  if (isFreeConcert()) return talk('이번 달 콘서트는 무료 티켓이 필요해. 오늘 비 내리는 마을의 야미가 티켓을 나눠 주고 있어!');
+  say(id, n.name, `입장료는 별 코인 ${CONCERT_PRICE}개야. 들어갈래?`, [
+    { label: `🪙 ${CONCERT_PRICE} 내고 입장`, fn: () => { if (save.coins < CONCERT_PRICE) return talk('앗, 별 코인이 모자라네… 모아서 다시 와 줘!'); save.coins -= CONCERT_PRICE; persist(); updateHud(); enter(); } },
+    { label: '다음에', fn: back, cls: 'next' },
+  ]);
+}
+// 야미의 '콘서트 티켓' 메뉴 — 무료 티켓(7·8·12·1월 12일)
+function yamiTicket() {
+  const id = dlg.npcId, n = NPCS[id], back = () => menu(false), k = dayKey();
+  if (save.tickets[k]) return say(id, n.name, '티켓은 이미 줬잖아! 잃어버리지 말고 5시부터 6시 사이에 축제 마을 블루한테 보여 주면 돼!', null, back);
+  save.tickets[k] = true; persist(); sfx(1100, .15, 'triangle'); toast('🎫 팡파레 콘서트 무료 티켓을 받았어요!');
+  say(id, n.name, '루리다! 오늘 「팡파레」 콘서트 날인 거 알지?! 내가 티켓 얻어 왔어, 너도 가야지! 5시부터 6시 사이에 축제 마을의 블루한테 보여 주면 돼!', null, () =>
+    say('ruri', '루리', '와, 고마워 야미! 꼭 갈게!', null, back));
+}
+function enterConcert() {
+  closeDialog();
+  startFade(() => {
+    $('narration').classList.add('hidden');
+    document.body.classList.add('concerting'); $('interact-hint').classList.add('hidden');
+    concert = { phase: 'wait', t: 0, swing: 0, swingT: 0, combo: 0, best: 0, good: 0, waves: 0, pops: [], sparks: [] };
+    sfx(300, .4, 'sine');
+  });
+}
+function concertWave() {
+  const c = concert; if (!c) return;
+  if (c.phase === 'wait') { save.gt = Math.max(save.gt, dayKey() * 1440 + CONCERT_START); return startShow(); }
+  if (!hasStick()) { if (!c.noStickMsg || time - c.noStickMsg > 3) { c.noStickMsg = time; c.pops.push({ txt: '응원봉이 있으면 흔들 수 있어요!', x: 0.5, y: 0.7, life: 2, col: '#ffe9ff' }); } return; }
+  const beat = 60 / CONCERT_BPM, ph = c.t % beat, d = Math.min(ph, beat - ph), good = d < 0.15;
+  c.swing = 1; c.swingT = 0; c.waves++;
+  if (good) { c.good++; c.combo++; c.best = Math.max(c.best, c.combo); } else c.combo = 0;
+  c.pops.push({ txt: good ? (c.combo >= 5 ? `PERFECT x${c.combo}` : 'GOOD!') : 'OK', x: 0.5 + (Math.random() - .5) * .2, y: 0.74, life: 0.9, col: good ? '#ffe36b' : '#ffffff' });
+  for (let i = 0; i < (good ? 8 : 3); i++) c.sparks.push({ x: 0.5 + 0.1, y: 0.8, vx: (Math.random() - .3) * .25, vy: -Math.random() * .3 - .1, life: 1, col: Math.random() < .5 ? '#3a8dff' : '#b47cff' });
+  sfx(good ? 880 : 520, .07, 'triangle');
+}
+function startShow() { concert.phase = 'show'; concert.t = 0; concert.swing = 0; sfx(700, .5, 'sawtooth'); }
+const concertTotal = () => CONCERT_SONGS.length * CONCERT_SONG_SEC;
+function updateConcert(dt) {
+  const c = concert; c.swing = Math.max(0, c.swing - dt * 1.6); c.swingT += dt;
+  c.pops.forEach(p => { p.life -= dt; p.y -= dt * .08; }); c.pops = c.pops.filter(p => p.life > 0);
+  c.sparks.forEach(s => { s.life -= dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += .25 * dt; }); c.sparks = c.sparks.filter(s => s.life > 0);
+  if (c.phase === 'end') return;
+  if (c.phase === 'wait') { advanceTime(dt); if (save.gt >= dayKey() * 1440 + CONCERT_START) startShow(); return; }
+  c.t += dt;
+  if (c.t >= concertTotal()) finishConcert();
+}
+function leaveConcert(done) { startFade(() => { concert = null; document.body.classList.remove('concerting'); updateHud(); updateClock(); done && done(); }); }
+function finishConcert() {
+  const c = concert, k = dayKey(); concert.phase = 'end'; concert.t = concertTotal();
+  save.concertsSeen[k] = true; save.gt = k * 1440 + 19 * 60 + 30; persist();
+  const great = c.good >= 15, lvB = addAffection('blue', great ? 10 : 5), lvP = addAffection('purple', great ? 10 : 5);
+  leaveConcert(() => {
+    dlg = { npcId: 'blue', last: null }; $('dialog').classList.remove('hidden'); $('interact-hint').classList.add('hidden');
+    const stick = hasStick(), end = () => closeDialog();
+    const L = [
+      ['blue', '블루', great ? '루리, 응원봉 타이밍 완벽했어! 객석에서 제일 반짝이는 별이 너였다니까!' : stick ? '응원봉 흔들어 줘서 고마워! 무대에서 다 보였어!' : '와 줘서 고마워! 다음엔 응원봉을 들고 같이 흔들어 보자!'],
+      ['purple', '퍼플', great ? `오늘 ${c.best}번 연속으로 맞춰 주셨죠? 정말 힘이 났어요. 고마워요, 루리.` : '와 주셔서 감사해요. 여러분 덕분에 오늘 무대가 정말 즐거웠어요.'],
+    ];
+    const step = k => {
+      if (k >= L.length) return end();
+      const nid = L[k][0], lv = k === 0 ? lvB : lvP; dlg.npcId = nid;
+      say(nid, L[k][1], L[k][2], null, () => lv ? levelUp(nid, lv, () => step(k + 1)) : step(k + 1));
+    };
+    toast(`🎤 콘서트 종료! 응원봉 GOOD ${c.good}회 · 최고 콤보 ${c.best}`); gainText(great ? 10 : 5); step(0);
+  });
+}
+function drawConcert() {
+  const c = concert, z = canvas.dpr, W = canvas.width / z, H = canvas.height / z, show = c.phase !== 'wait', beat = 60 / CONCERT_BPM;
+  ctx.save(); ctx.scale(z, z);
+  const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#120a2a'); bg.addColorStop(1, '#3a1458'); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  // 조명
+  if (show) for (let i = 0; i < 6; i++) {
+    const a = Math.sin(time * .9 + i * 1.3) * .5, x0 = W * (i + .5) / 6; ctx.fillStyle = i % 2 ? 'rgba(90,150,255,.13)' : 'rgba(190,120,255,.13)';
+    ctx.beginPath(); ctx.moveTo(x0 - 6, 0); ctx.lineTo(x0 + 6, 0); ctx.lineTo(x0 + Math.tan(a) * H * .6 + 80, H * .62); ctx.lineTo(x0 + Math.tan(a) * H * .6 - 80, H * .62); ctx.closePath(); ctx.fill();
+  }
+  // 무대
+  const sy = H * .5; ctx.fillStyle = '#2b1d4d'; ctx.fillRect(W * .15, H * .14, W * .7, sy - H * .14); ctx.fillStyle = '#4a3480'; ctx.fillRect(W * .13, sy - 6, W * .74, 14);
+  if (show) {
+    ctx.fillStyle = `rgba(255,255,255,${.05 + .07 * Math.max(0, Math.cos((c.t % beat) / beat * 6.283))})`; ctx.fillRect(W * .15, H * .14, W * .7, sy - H * .14);
+    const s = SPRITE / 48 * 2.1, bob = Math.abs(Math.sin(c.t * Math.PI / beat)) * 12;
+    [['blue', .38], ['purple', .62]].forEach(([id, fx]) => { ctx.save(); ctx.translate(W * fx, sy + 4); ctx.scale(s * .75, s * .75); drawChar(id, 0, 0, id === 'purple', bob, '', '#fff'); ctx.restore(); });
+  } else { ctx.fillStyle = '#8a1f3a'; ctx.fillRect(W * .15, H * .14, W * .35, sy - H * .14); ctx.fillRect(W * .5, H * .14, W * .35, sy - H * .14); ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(W * .495, H * .14, 3, sy - H * .14); }
+  // 객석
+  for (let r = 0; r < 3; r++) for (let i = 0; i < 14; i++) {
+    const x = W * ((i + .5 + (r % 2) * .5) / 14), y = H * (.62 + r * .09), sw = show ? Math.sin(c.t * Math.PI / beat * .5 + i * .7) * 7 : 0;
+    ctx.fillStyle = `rgba(8,4,22,${.75 + r * .08})`; ctx.beginPath(); ctx.arc(x, y, 13, 0, 7); ctx.fill(); ctx.fillRect(x - 15, y + 8, 30, 20);
+    if (show) { ctx.strokeStyle = (i + r) % 2 ? '#4aa0ff' : '#b47cff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 12, y + 14); ctx.lineTo(x + 12 + sw, y - 14); ctx.stroke(); }
+  }
+  // 루리
+  const S = SPRITE * 1.9, rx = W / 2, fy = H * .97, dy = fy - S, swing = Math.sin(c.swingT * 14) * c.swing * .95 + Math.sin(time * 3) * .1, im = IMAGES.ruri, L = equippedLayers();
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(rx, fy, 28, 8, 0, 0, 7); ctx.fill();
+  if (im) {
+    L.back.forEach(i => ctx.drawImage(i, rx - S / 2, dy, S, S)); ctx.drawImage(im, rx - S / 2, dy, S, S);
+    OUTFIT_FRONT.filter(sl => sl !== 'hand').map(sl => save.equipped[sl]).filter(Boolean).forEach(o => IMAGES['outfit_' + o] && ctx.drawImage(IMAGES['outfit_' + o], rx - S / 2, dy, S, S));
+    const st = IMAGES.outfit_light_stick;
+    if (hasStick() && st) { const px = rx - S / 2 + .718 * S, py = dy + .781 * S; ctx.save(); ctx.translate(px, py); ctx.rotate(swing); ctx.drawImage(st, -.718 * S, -.781 * S, S, S); ctx.restore(); }
+  }
+  // 박자 링 (이 링이 가장 작아질 때 흔들기)
+  if (show && hasStick()) { const u = (c.t % beat) / beat; ctx.strokeStyle = `rgba(255,255,255,${.35 + .4 * u})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(W * .72, H * .86, 14 + 34 * (1 - u), 0, 7); ctx.stroke(); ctx.strokeStyle = 'rgba(255,230,120,.9)'; ctx.beginPath(); ctx.arc(W * .72, H * .86, 14, 0, 7); ctx.stroke(); }
+  c.sparks.forEach(s => { ctx.globalAlpha = Math.max(0, s.life); ctx.fillStyle = s.col; ctx.beginPath(); ctx.arc(s.x * W, s.y * H, 4, 0, 7); ctx.fill(); }); ctx.globalAlpha = 1;
+  // 텍스트
+  const F = n => `700 ${n}px "Noto Sans KR","Malgun Gothic",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const txt = (t, x, y, size, col) => { ctx.font = F(size); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(10,0,30,.8)'; ctx.strokeText(t, x, y); ctx.fillStyle = col; ctx.fillText(t, x, y); };
+  const p2 = n => String(n).padStart(2, '0');
+  if (!show) {
+    txt('🎤 팡파레 콘서트', W / 2, H * .08, 26, '#fff');
+    const left = Math.max(0, CONCERT_START - (cal.minute));
+    txt(`개연까지 ${Math.floor(left / 60)}시간 ${left % 60}분 (게임 시간)`, W / 2, H * .31, 18, '#ffe9ff');
+    txt('Space / 탭 : 개연 시간까지 기다리기   ·   Esc : 나가기', W / 2, H * .94 - S * .0, 14, '#ffffff');
+  } else {
+    const si = Math.min(CONCERT_SONGS.length - 1, Math.floor(c.t / CONCERT_SONG_SEC)), song = CONCERT_SONGS[si], li = Math.min(3, Math.floor((c.t % CONCERT_SONG_SEC) / 7));
+    txt(`♪ ${song.title}  (${si + 1}/${CONCERT_SONGS.length})`, W / 2, H * .07, 22, '#fff');
+    txt(song.lines[li], W / 2, H * .555, 24, '#fff7b0');
+    txt(hasStick() ? 'Space / 탭 : 응원봉 흔들기 (링이 가장 작을 때!)' : '🎵 응원봉이 있으면 같이 흔들 수 있어요', W / 2, H * .595, 14, '#ffe9ff');
+    if (c.combo > 1) txt(`${c.combo} COMBO`, W * .2, H * .8, 24, '#ffe36b');
+    txt(`GOOD ${c.good}`, W * .88, H * .07, 16, '#ffe9ff');
+  }
+  c.pops.forEach(p => { ctx.globalAlpha = Math.min(1, p.life * 1.5); txt(p.txt, p.x * W, p.y * H, 22, p.col); }); ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
 // ---------- 시작 ----------
 resize();
 let startId = REGIONS[save.region] && isOpen(save.region) ? save.region : 'rain';
@@ -931,5 +1079,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();

@@ -35,3 +35,14 @@ function nightAlpha(hourFloat) {
   if (h < 18) return 0;
   return N * Math.min(1, (h - 18) / 3);
 }
+
+// ---------- 팡파레 콘서트 ----------
+// 매달 12일 18:00 개연. 입장은 17:00~18:00. 7·8·12·1월은 당일 야미에게서 무료 티켓, 그 외 달은 입장료.
+const CONCERT_DAY = 12, CONCERT_OPEN = 17 * 60, CONCERT_START = 18 * 60;
+const CONCERT_FREE_MONTHS = [7, 8, 12, 1], CONCERT_PRICE = 30, CONCERT_BPM = 120;
+const CONCERT_SONGS = [
+  { title: '반짝반짝 팡파레', lines: ['반짝반짝 별이 뜨면', '축제의 막이 오르네', '손을 높이 들어 올려', '팡파레를 울려라!'] },
+  { title: '비 갠 하늘의 약속', lines: ['빗방울이 멈춘 자리에', '무지개가 걸려 있어', '너와 나 함께라면', '어디든 갈 수 있어'] },
+  { title: '마지막 앵콜은 너에게', lines: ['오늘 밤이 끝나가도', '이 노래는 계속될 거야', '소리 높여 불러 줘', '팡파레, 팡파레!'] },
+];
+const CONCERT_SONG_SEC = 28;

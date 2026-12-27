@@ -98,3 +98,5 @@ canvas { display: block; width: 100vw; height: 100vh; }
 #timeslip button { border: 0; border-radius: 10px; padding: 9px 6px; background: #8e8ee6; color: #fff; font-weight: 700; cursor: pointer; font-size: 13px; }
 .slipdate { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 8px 0 12px; } .slipdate select { padding: 6px; border-radius: 8px; }
 #timeslip button.close { background: #bbb; width: 100%; }
+
+body.concerting #hud, body.concerting #interact-hint, body.concerting #banner { display: none; }
