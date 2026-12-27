@@ -13,6 +13,7 @@
 <div id="hud">
   <div class="pill" id="hud-stars">⭐ <b id="total-stars">0</b> / 100</div>
   <div class="pill" id="hud-coin" title="별 코인">🪙 <b id="coins">0</b></div>
+  <button class="pill btn" id="hud-time" title="타임슬립 (T)"></button>
   <div class="pill" id="hud-region"></div>
   <div class="pill small" id="hud-next"></div>
   <div class="pill" id="hud-fruit"></div>
@@ -41,6 +42,16 @@
   <button id="inv-close">닫기</button>
 </div>
 
+<div id="timeslip" class="hidden">
+  <div class="card">
+    <h2>⏳ 타임슬립</h2>
+    <p id="slip-now"></p>
+    <p class="hint">현실 90분이 게임 하루예요. 시간을 건너뛰면 과일이 다시 자라고, 호감도의 '하루 제한'도 새로 시작돼요.</p>
+    <div id="slip-quick" class="slipgrid"></div>
+    <div class="slipdate"><b>날짜로 이동</b> <select id="slip-month"></select> <select id="slip-day"></select> <button id="slip-go">이동</button></div>
+    <button id="slip-close" class="close">닫기 (Esc)</button>
+  </div>
+</div>
 <div id="shop" class="hidden">
   <div class="box">
     <h2>🛒 촌장의 상점 <span class="coin">🪙 <b id="shop-coins">0</b> 별 코인</span></h2>
@@ -82,6 +93,7 @@
   <button data-k="right">▶</button>
 </div>
 
+<script src="js/calendar.js"></script>
 <script src="js/data.js"></script>
 <script src="js/npcs.js"></script>
 <script src="js/fruits.js"></script>

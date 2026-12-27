@@ -88,3 +88,13 @@ canvas { display: block; width: 100vw; height: 100vh; }
 #inv { max-height: calc(100vh - 80px); overflow-y: auto; }
 #inv-list li.sec { font-weight: 700; color: #8a6a3a; border-bottom: 2px solid #e2d3b0; padding-top: 12px; }
 #inv-list li.worn { background: #fff3cf; }
+
+#hud-time b { font-variant-numeric: tabular-nums; } #hud-time small { opacity: .7; }
+#timeslip { position: fixed; inset: 0; background: rgba(10,14,30,.6); display: flex; align-items: center; justify-content: center; z-index: 30; }
+#timeslip.hidden { display: none; }
+#timeslip .card { background: #fffaf0; color: #3a3226; border-radius: 16px; padding: 18px 22px; width: min(460px, 92vw); max-height: 92vh; overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,.4); }
+#timeslip h2 { margin: 0 0 6px; } #timeslip .hint { font-size: 12px; color: #8a7a60; }
+.slipgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+#timeslip button { border: 0; border-radius: 10px; padding: 9px 6px; background: #8e8ee6; color: #fff; font-weight: 700; cursor: pointer; font-size: 13px; }
+.slipdate { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 8px 0 12px; } .slipdate select { padding: 6px; border-radius: 8px; }
+#timeslip button.close { background: #bbb; width: 100%; }

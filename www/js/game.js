@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, gt: START_GT, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -234,6 +234,7 @@ const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Arr
 addEventListener('keydown', e => {
   if (narrationOpen()) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) closeNarration(); e.preventDefault(); return; }
   if (shopOpen()) { if (e.code === 'Escape') closeShop(); e.preventDefault(); return; }
+  if (!$('timeslip').classList.contains('hidden')) { if (e.code === 'Escape' || e.code === 'KeyT') closeSlip(); e.preventDefault(); return; }
   if (dialogOpen()) {
     if (['Space', 'Enter', 'KeyE'].includes(e.code)) { if (!e.repeat) dialogAdvance(); e.preventDefault(); }
     else if (/^Digit[1-9]$/.test(e.code)) { dialogChoose(+e.code.slice(5) - 1); e.preventDefault(); }
@@ -241,6 +242,7 @@ addEventListener('keydown', e => {
   }
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = true; e.preventDefault(); }
   else if (e.code === 'KeyI' && !e.repeat) { toggleInv(); e.preventDefault(); }
+  else if (e.code === 'KeyT' && !e.repeat) { openSlip(); e.preventDefault(); }
   else if (['Space', 'Enter', 'KeyE'].includes(e.code) && !e.repeat) { tryInteract(); e.preventDefault(); }
 });
 addEventListener('keyup', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
@@ -384,7 +386,8 @@ function update(dt) {
     else if (fade <= 0 && fadeDir < 0) { fade = 0; fadeDir = 0; paused = false; }
   }
   updateParticles(dt);
-  if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden')) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
+  if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden') || !$('timeslip').classList.contains('hidden')) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
+  advanceTime(dt);
   let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
   if (dx || dy) {
     const l = Math.hypot(dx, dy); dx /= l; dy /= l; player.face = [dx, dy]; player.walk += dt * 10;
@@ -408,8 +411,77 @@ function newParticle(init) {
   if (a === 'confetti') p.col = pickOf(['#ff6b8a', '#ffd166', '#6bd6ff', '#9be564', '#c792ea']);
   return p;
 }
+// ---------- 달력·시계·계절 ----------
+let cal = calOf(save.gt), saveTick = 0, seasonPs = [];
+function advanceTime(dt) {
+  save.gt += dt * GAME_MIN_PER_REAL_SEC;
+  if ((saveTick += dt) > 5) { saveTick = 0; persist(); }
+  const c = calOf(save.gt);
+  if (c.minute !== cal.minute || c.dayIndex !== cal.dayIndex) {
+    const newDay = c.dayIndex !== cal.dayIndex, newSeason = c.season !== cal.season || c.year !== cal.year;
+    cal = c; updateClock();
+    if (newSeason) showBanner(`${SEASONS[c.season].icon} ${SEASONS[c.season].name}이(가) 찾아왔어요`);
+    else if (newDay && c.hour < 1) toast(`📅 ${c.month}월 ${c.day}일이 되었어요`);
+  }
+}
+function updateClock() {
+  cal = calOf(save.gt); const s = SEASONS[cal.season], p = n => String(n).padStart(2, '0');
+  $('hud-time').innerHTML = `${s.icon} ${s.name} · ${cal.month}월 ${cal.day}일 <b>${p(cal.hour)}:${p(cal.min)}</b> <small>${cal.year}년차</small>`;
+}
+function seasonFxOn() { return map.def.ambient !== 'rain'; }
+function updateSeasonFx(dt) {
+  const s = SEASONS[cal.season].id, W = canvas.width, H = canvas.height, night = nightAlpha(cal.minute / 60) > 0.2;
+  const want = !seasonFxOn() ? 0 : s === 'summer' ? (night ? 18 : 0) : 34;
+  while (seasonPs.length < want) seasonPs.push({ x: Math.random() * W, y: Math.random() * H, s: 0.5 + Math.random(), ph: Math.random() * 6.28 });
+  if (seasonPs.length > want) seasonPs.length = want;
+  for (const p of seasonPs) {
+    if (s === 'summer') { p.x += Math.sin(time + p.ph) * 18 * dt; p.y += Math.cos(time * .7 + p.ph) * 14 * dt; continue; }
+    p.y += (s === 'winter' ? 55 : s === 'autumn' ? 45 : 38) * p.s * dt; p.x += Math.sin(time * 1.3 + p.ph) * (s === 'winter' ? 22 : 38) * dt;
+    if (p.y > H + 12) { p.y = -12; p.x = Math.random() * W; }
+  }
+}
+function drawSeasonFx() {
+  const s = SEASONS[cal.season].id, z = canvas.dpr;
+  for (const p of seasonPs) {
+    if (s === 'summer') { ctx.fillStyle = `rgba(255,240,130,${0.35 + 0.6 * Math.abs(Math.sin(time * 2 + p.ph))})`; ctx.beginPath(); ctx.arc(p.x, p.y, 3.2 * z, 0, 7); ctx.fill(); continue; }
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(time * p.s + p.ph);
+    if (s === 'winter') { ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(0, 0, (2 + p.s * 1.8) * z, 0, 7); ctx.fill(); }
+    else { ctx.fillStyle = s === 'spring' ? 'rgba(255,170,200,.9)' : (p.s > 1 ? 'rgba(214,92,36,.9)' : 'rgba(230,160,40,.9)'); ctx.beginPath(); ctx.ellipse(0, 0, 6 * z, 3.2 * z, 0, 0, 7); ctx.fill(); }
+    ctx.restore();
+  }
+}
+function drawDayTint() {
+  const W = canvas.width, H = canvas.height, t = SEASONS[cal.season].tint, h = cal.minute / 60, na = nightAlpha(h);
+  ctx.fillStyle = `rgba(${t[0]},${t[1]},${t[2]},${t[3]})`; ctx.fillRect(0, 0, W, H);
+  if (h >= 16.5 && h < 19.5) { ctx.fillStyle = `rgba(255,140,60,${0.14 * (1 - Math.abs(h - 18) / 1.5)})`; ctx.fillRect(0, 0, W, H); }   // 노을
+  if (na > 0) { ctx.fillStyle = `rgba(8,16,52,${na})`; ctx.fillRect(0, 0, W, H); }
+}
+// ---------- 타임슬립 ----------
+function openSlip() { if (dialogOpen() || narrationOpen()) return; renderSlip(); $('timeslip').classList.remove('hidden'); }
+function closeSlip() { $('timeslip').classList.add('hidden'); }
+function slipTo(gt, label) {
+  save.gt = Math.max(save.gt, gt); persist(); cal = calOf(save.gt); updateClock(); closeSlip();
+  startFade(() => { updateHud(); sfx(500, .3, 'sine'); showBanner(`⏳ ${label} — ${SEASONS[cal.season].icon} ${cal.month}월 ${cal.day}일 ${String(cal.hour).padStart(2, '0')}:${String(cal.min).padStart(2, '0')}`); });
+}
+function renderSlip() {
+  const c = calOf(save.gt), nextSeasonGt = () => { let mi = (Math.floor(c.mi / 3) + 1) * 3; const y = Math.floor(c.dayIndex / DAYS_PER_YEAR); let doy = 0; for (let i = 0; i < (mi % 12); i++) doy += MONTHS[i][1]; return ((y + (mi >= 12 ? 1 : 0)) * DAYS_PER_YEAR + doy) * 1440 + 6 * 60; };
+  const nextMorning = (Math.floor(save.gt / 1440) + 1) * 1440 + 6 * 60;
+  const opts = [['+1시간', save.gt + 60], ['+6시간', save.gt + 360], ['내일 아침', nextMorning], ['+7일', save.gt + 7 * 1440], ['+30일', save.gt + 30 * 1440], [`다음 계절 (${SEASONS[(c.season + 1) % 4].icon} ${SEASONS[(c.season + 1) % 4].name})`, nextSeasonGt()]];
+  $('slip-now').textContent = `지금: ${c.year}년차 ${SEASONS[c.season].icon} ${SEASONS[c.season].name} ${c.month}월 ${c.day}일 ${String(c.hour).padStart(2, '0')}:${String(c.min).padStart(2, '0')}`;
+  $('slip-quick').innerHTML = opts.map((o, i) => `<button data-slip="${i}">${o[0]}</button>`).join('');
+  $('slip-quick').onclick = e => { const b = e.target.closest('[data-slip]'); if (b) slipTo(opts[+b.dataset.slip][1], opts[+b.dataset.slip][0]); };
+  const mSel = $('slip-month'), dSel = $('slip-day');
+  if (!mSel.options.length) {
+    MONTHS.forEach(m => mSel.add(new Option(`${m[0]}월`, m[0]))); mSel.onchange = fillDays;
+  }
+  mSel.value = c.month; fillDays(); dSel.value = c.day;
+  function fillDays() { const n = MONTHS.find(m => m[0] === +mSel.value)[1], keep = +dSel.value || 1; dSel.innerHTML = ''; for (let d = 1; d <= n; d++) dSel.add(new Option(`${d}일`, d)); dSel.value = Math.min(keep, n); }
+  $('slip-go').onclick = () => slipTo(gtOfDate(save.gt, +mSel.value, +dSel.value), `${mSel.value}월 ${dSel.value}일로`);
+}
+$('hud-time').onclick = openSlip; $('slip-close').onclick = closeSlip;
 function pickOf(a) { return a[Math.floor(Math.random() * a.length)]; }
 function updateParticles(dt) {
+  updateSeasonFx(dt);
   const a = map.def.ambient, H = canvas.height;
   for (const p of particles) {
     if (a === 'rain') { p.y += 700 * p.s * dt; p.x -= 90 * p.s * dt; }
@@ -482,8 +554,9 @@ function render() {
   if (buffOn('peach')) drawRadar();
   ctx.restore();
 
+  drawDayTint();
   ctx.save(); ctx.scale(1, 1);
-  drawParticles();
+  drawParticles(); drawSeasonFx();
   ctx.restore();
   if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${fade})`; ctx.fillRect(0, 0, W, H); }
 }
@@ -544,7 +617,7 @@ function drawNpc(n) {
 let nearNpc = null, dlg = null, typeTimer = null;
 const dialogOpen = () => !!dlg;
 const hearts = pts => { const lv = affectionLevel(pts); return '❤️'.repeat(lv) + '🤍'.repeat(5 - lv); };
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+const today = () => 'd' + Math.floor(save.gt / 1440);   // 하루 = 게임 속 하루 (현실 90분 또는 타임슬립)
 
 function updateNearNpc() {
   const mul = buffOn('orange') ? 1.6 : 1;
@@ -577,18 +650,20 @@ let nearFruit = null;
 const buffs = {};                                   // 과일 id -> 끝나는 게임 시간(초)
 const buffOn = id => (buffs[id] || 0) > time;
 const fruitKey = i => `${region}:${i}`;
-const fruitReady = i => (save.fruitReady[fruitKey(i)] || 0) <= Date.now();
+// 과일 재생도 게임 시간 기준 (save.gt, 분). 예전 저장(현실 ms 시각)은 바로 수확 가능으로 처리
+const fruitRdy = k => { const v = save.fruitReady[k] || 0; return v > 1e9 ? 0 : v; };
+const fruitReady = i => fruitRdy(fruitKey(i)) <= save.gt;
 const count = f => save.inventory[f] || 0;
 function gather(i) {
   const f = map.fruits[i], fr = FRUITS[f.fruit];
   if (!fruitReady(i)) {
-    const left = Math.ceil(((save.fruitReady[fruitKey(i)] || 0) - Date.now()) / 60000);
+    const left = Math.max(1, Math.ceil((fruitRdy(fruitKey(i)) - save.gt) / GAME_MIN_PER_REAL_SEC / 60));
     return toast(`🌱 열매가 아직 자라는 중이에요 (약 ${Math.max(1, left)}분 뒤)`);
   }
   const n = 1 + (Math.random() < 0.4 ? 1 : 0), got = Math.min(n, FRUIT_MAX - count(f.fruit));
   if (got <= 0) return toast(`${fr.icon} ${fr.name}을(를) 더 들 수 없어요 (최대 ${FRUIT_MAX}개)`);
   save.inventory[f.fruit] = count(f.fruit) + got;
-  save.fruitReady[fruitKey(i)] = Date.now() + FRUIT_REGROW_SEC * 1000;
+  save.fruitReady[fruitKey(i)] = save.gt + FRUIT_REGROW_SEC * GAME_MIN_PER_REAL_SEC;
   persist(); updateHud(); updateNearNpc(); sfx(740, .12, 'triangle');
   toast(`${fr.icon} ${fr.name} +${got}`);
 }
@@ -846,6 +921,7 @@ function levelUp(id, lv, done) {
 // ---------- 시작 ----------
 resize();
 let startId = REGIONS[save.region] && isOpen(save.region) ? save.region : 'rain';
+updateClock();
 enterRegion(startId, null, true);
 checkKeyModal();
 let last = performance.now();
@@ -855,5 +931,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();
