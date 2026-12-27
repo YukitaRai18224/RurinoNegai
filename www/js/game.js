@@ -31,6 +31,10 @@ function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
+for (const id of NPC_ORDER) {   // startAffection 이 있는 NPC는 이미 만난 저장 데이터도 그 값 이상으로 보정
+  const st = NPCS[id].startAffection;
+  if (st && save.met[id] && (save.affection[id] || 0) < st) save.affection[id] = st;
+}
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} }   // 저장소를 못 쓰는 환경(샌드박스 등)에서도 게임은 계속 진행
 
 function totalStarsOf(sv) { return REGION_ORDER.reduce((n, id) => n + (sv.collected[id] || []).length, 0); }
@@ -701,8 +705,10 @@ function startTalk(id) {
   if (!save.met[id]) {
     save.met[id] = true; persist();
     say(id, n.name, n.intro, null, () => {
-      const lv = addAffection(id, GAIN_FIRST_MEET); gainText(GAIN_FIRST_MEET);
-      say('ruri', '루리', `안녕, ${n.name}! 나는 루리야. 잘 부탁해!`, null, () => lv ? levelUp(id, lv, afterIntro) : afterIntro());
+      // 루리를 이미 아는 NPC(startAffection)는 첫 대화로 그 값까지 호감도가 오름
+      const gain = n.startAffection ? Math.max(0, n.startAffection - (save.affection[id] || 0)) : GAIN_FIRST_MEET;
+      const lv = addAffection(id, gain); gainText(gain);
+      say('ruri', '루리', n.meetReply || `안녕, ${n.name}! 나는 루리야. 잘 부탁해!`, null, () => lv ? levelUp(id, lv, afterIntro) : afterIntro());
     });
   } else {
     const lv = affectionLevel(save.affection[id] || 0);
