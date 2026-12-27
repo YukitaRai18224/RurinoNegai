@@ -80,3 +80,11 @@ canvas { display: block; width: 100vw; height: 100vh; }
 #shop button { border: 0; background: #7b8cde; color: #fff; padding: 5px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
 #shop button:disabled { background: #ccc; cursor: default; }
 #shop-close { margin-top: 6px; padding: 8px 16px !important; font-size: 14px !important; }
+
+#shop h3 small { font-weight: 400; color: #999; font-size: 11px; }
+#shop ul.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); column-gap: 18px; }
+.pv { position: relative; width: 44px; height: 44px; flex: none; background: #efe7d4; border-radius: 10px; overflow: hidden; }
+.pv img { position: absolute; inset: 0; width: 100%; height: 100%; }
+#inv { max-height: calc(100vh - 80px); overflow-y: auto; }
+#inv-list li.sec { font-weight: 700; color: #8a6a3a; border-bottom: 2px solid #e2d3b0; padding-top: 12px; }
+#inv-list li.worn { background: #fff3cf; }

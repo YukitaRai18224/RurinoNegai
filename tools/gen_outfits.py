@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""루리 의상/장식 레이어 이미지 생성기 (256x256 투명 PNG, ruri.png 와 같은 캔버스에 겹쳐 그려짐).
+실제 일러스트가 나오면 www/assets/outfits/<id>.png 를 같은 이름·같은 크기로 덮어쓰면 됩니다.
+사용: python3 tools/gen_outfits.py
+"""
+import os, sys, math
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from PIL import Image
+from gen_characters import Pen, circle, rgb, OL, S, OUT, HERE
+
+DEST = os.path.join(HERE, '..', 'www', 'assets', 'outfits')
+
+def mirror(pts): return [(S - x, y) for x, y in pts]
+
+def build(oid):
+    p = Pen()
+    if oid == 'straw_hat':
+        p.ell([300, 30, 724, 270], '#ecd080'); p.rr([312, 180, 712, 250], 20, '#d84a4a', 10)
+        p.ell([110, 190, 914, 340], '#e8c870')
+        p.d.arc([140, 205, 884, 320], 10, 170, fill=rgb('#c8a040'), width=8)
+    elif oid == 'flower_crown':
+        cols = ['#ff9ec0', '#ffffff', '#ffd23a', '#ff9ec0', '#ffffff']
+        n = 9
+        for i in range(n):
+            th = math.radians(22 + i * (136 / (n - 1)))
+            x, y = 512 + 340 * math.cos(th), 330 - 215 * math.sin(th)
+            p.ell([x - 22, y - 12, x + 22, y + 12], '#5ab85a', 6)
+        for i in range(n):
+            th = math.radians(22 + i * (136 / (n - 1)))
+            x, y = 512 + 340 * math.cos(th), 330 - 215 * math.sin(th)
+            circle(p, (x, y), 36, cols[i % len(cols)], 8); circle(p, (x, y), 13, '#ffb020' if cols[i % len(cols)] != '#ffd23a' else '#ff8a3a', 0)
+    elif oid == 'cat_ears':
+        for sgn in (1, -1):
+            f = (lambda pts: pts) if sgn == 1 else mirror
+            p.poly(f([(215, 310), (250, 50), (430, 175)]), '#ffffff')
+            p.poly(f([(258, 250), (268, 125), (362, 188)]), '#ff9ab0', 0)
+        p.d.arc([160, 70, 864, 650], 205, 335, fill=OL, width=44); p.d.arc([160, 70, 864, 650], 205, 335, fill=rgb('#ff9ab0'), width=26)
+    elif oid == 'round_glasses':
+        for cx in (400, 624): p.d.ellipse([cx - 82, 418, cx + 82, 582], outline=OL, width=18); p.d.ellipse([cx - 76, 424, cx + 76, 576], outline=rgb('#8a5a2a'), width=8)
+        p.d.line([(480, 500), (544, 500)], fill=OL, width=14)
+    elif oid == 'sunglasses':
+        for x0 in (318, 548): p.rr([x0, 440, x0 + 160, 570], 40, '#26263a', 12)
+        p.d.line([(478, 490), (548, 490)], fill=OL, width=16); p.d.line([(340, 465), (380, 465)], fill=rgb('#8a8aaa'), width=8); p.d.line([(570, 465), (610, 465)], fill=rgb('#8a8aaa'), width=8)
+    elif oid == 'red_scarf':
+        p.rr([320, 672, 704, 782], 50, '#e0404a'); p.rr([590, 740, 690, 930], 30, '#c8303a')
+        for x in (400, 500, 600): p.d.line([(x, 690), (x - 20, 770)], fill=rgb('#ff8a8a'), width=10)
+    elif oid == 'bow_tie':
+        p.poly([(512, 740), (380, 680), (380, 800)], '#c83a5a'); p.poly([(512, 740), (644, 680), (644, 800)], '#c83a5a'); circle(p, (512, 740), 32, '#a82a48')
+    elif oid == 'wings':   # 뒤쪽 레이어
+        w = [(390, 730), (260, 600), (110, 540), (50, 640), (120, 700), (60, 790), (170, 830), (320, 810)]
+        p.poly(w, '#ffffff'); p.poly(mirror(w), '#ffffff')
+        for x0, y0, x1, y1 in ((300, 700, 130, 600), (290, 740, 110, 720), (300, 770, 130, 800)):
+            p.d.line([(x0, y0), (x1, y1)], fill=rgb('#cfe6ff'), width=10); p.d.line([(S - x0, y0), (S - x1, y1)], fill=rgb('#cfe6ff'), width=10)
+    elif oid == 'umbrella':
+        p.d.line([(735, 800), (835, 420)], fill=OL, width=34); p.d.line([(735, 800), (835, 420)], fill=rgb('#8a5a2a'), width=18)
+        p.d.pieslice([640, 220, 1020, 600], 180, 360, fill=rgb('#4a8fe0'), outline=OL, width=14)
+        for a in (215, 250, 290, 325): p.d.line([(830, 410), (830 + 190 * math.cos(math.radians(a)), 410 + 190 * math.sin(math.radians(a)))], fill=rgb('#2a6ac0'), width=8)
+    return p.im
+
+IDS = ['straw_hat', 'flower_crown', 'cat_ears', 'round_glasses', 'sunglasses', 'red_scarf', 'bow_tie', 'wings', 'umbrella']
+if __name__ == '__main__':
+    os.makedirs(DEST, exist_ok=True)
+    for oid in IDS:
+        build(oid).resize((OUT, OUT), Image.LANCZOS).save(os.path.join(DEST, oid + '.png')); print('saved', oid)

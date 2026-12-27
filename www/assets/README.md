@@ -15,6 +15,11 @@
 
 임시 이미지를 다시 만들려면: `python3 tools/gen_characters.py` (Pillow 필요)
 
+## outfits/
+루리 의상·장식 레이어 (`characters/ruri.png` 와 같은 256x256 투명 PNG, 같은 위치에 겹쳐 그려짐). 같은 파일명으로 덮어쓰면 교체됩니다.
+straw_hat, flower_crown, cat_ears (머리) / round_glasses, sunglasses (얼굴) / red_scarf, bow_tie (목) / wings (등, 캐릭터 뒤에 그려짐) / umbrella (손)
+새 장식은 `js/outfits.js` 에 항목을 추가하고 png 를 넣으면 됩니다.
+
 ## 캐릭터 설정 메모 (현재 반영된 것)
 - 촌장: 20대 후반, 검은 장발, 쿨하지만 속은 다정
 - 요루: 10대 후반, 초록 단발, 차분하고 친절

@@ -14,6 +14,7 @@ function loadImage(key, src) {
   img.src = src; // 없으면 조용히 무시
 }
 ['ruri', ...NPC_ORDER].forEach(id => loadImage(id, `assets/characters/${id}.png`));
+OUTFIT_ORDER.forEach(id => loadImage('outfit_' + id, `assets/outfits/${id}.png`));
 
 // ---------- 유틸 ----------
 function mulberry32(a) {
@@ -26,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -484,12 +485,33 @@ function render() {
 }
 
 const SPRITE = TILE * 1.35;   // 1:1 캐릭터 이미지 표시 크기
+// 착용 중인 장식 이미지 (뒤쪽 / 앞쪽)
+function equippedLayers() {
+  const pickImgs = slots => slots.map(s => save.equipped[s]).filter(Boolean).map(o => IMAGES['outfit_' + o]).filter(Boolean);
+  return { back: pickImgs(OUTFIT_BACK), front: pickImgs(OUTFIT_FRONT) };
+}
+const portraitCache = {};
+function portraitFor(speakerId) {     // 대화창 얼굴: 루리는 착용한 장식을 합성
+  const plain = `assets/characters/${speakerId}.png`;
+  if (speakerId !== 'ruri' || !IMAGES.ruri) return plain;
+  const L = equippedLayers(); if (!L.back.length && !L.front.length) return plain;
+  const key = JSON.stringify(save.equipped) + L.back.length + L.front.length;
+  if (portraitCache[key]) return portraitCache[key];
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+    L.back.forEach(i => g.drawImage(i, 0, 0, 256, 256)); g.drawImage(IMAGES.ruri, 0, 0, 256, 256); L.front.forEach(i => g.drawImage(i, 0, 0, 256, 256));
+    return (portraitCache[key] = c.toDataURL());
+  } catch { return plain; }
+}
 function drawChar(id, x, footY, flip, bob, label, fallback) {
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, footY, 16, 6, 0, 0, 7); ctx.fill();
   const im = IMAGES[id];
   if (im) {
     ctx.save(); ctx.translate(x, 0); if (flip) ctx.scale(-1, 1);
-    ctx.drawImage(im, -SPRITE / 2, footY - SPRITE + 4 - bob, SPRITE, SPRITE);
+    const L = id === 'ruri' ? equippedLayers() : null, dy = footY - SPRITE + 4 - bob;
+    if (L) L.back.forEach(i => ctx.drawImage(i, -SPRITE / 2, dy, SPRITE, SPRITE));
+    ctx.drawImage(im, -SPRITE / 2, dy, SPRITE, SPRITE);
+    if (L) L.front.forEach(i => ctx.drawImage(i, -SPRITE / 2, dy, SPRITE, SPRITE));
     ctx.restore();
   } else {                                      // 이미지가 없을 때의 임시 도형
     ctx.fillStyle = fallback || '#888'; ctx.beginPath(); ctx.arc(x, footY - 22 - bob, 18, 0, 7); ctx.fill();
@@ -574,7 +596,27 @@ function eatFruit(f) {
 function renderInv() {
   $('hud-fruit').textContent = FRUIT_ORDER.map(f => `${FRUITS[f].icon}${count(f)}`).join(' ');
   $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('') +
-    ITEM_ORDER.map(k => `<li><span class="ic">${ITEMS[k].icon}</span><span class="nm">${ITEMS[k].name} × ${count(k)}<small>${ITEMS[k].desc}</small></span><button data-use="${k}" ${count(k) ? '' : 'disabled'}>사용</button></li>`).join('');
+    ITEM_ORDER.map(k => `<li><span class="ic">${ITEMS[k].icon}</span><span class="nm">${ITEMS[k].name} × ${count(k)}<small>${ITEMS[k].desc}</small></span><button data-use="${k}" ${count(k) ? '' : 'disabled'}>사용</button></li>`).join('') + wardrobeHtml();
+}
+// ---------- 옷장 (루리의 의상·장식) ----------
+const previewHtml = o => {
+  const base = '<img src="assets/characters/ruri.png" alt="">', ov = `<img src="assets/outfits/${o}.png" alt="">`;
+  return `<span class="pv">${OUTFIT_BACK.includes(OUTFITS[o].slot) ? ov + base : base + ov}</span>`;   // 등 장식은 캐릭터 뒤에
+};
+function wardrobeHtml() {
+  const owned = OUTFIT_ORDER.filter(o => save.wardrobe[o]);
+  let h = '<li class="sec">👗 옷장</li>';
+  if (!owned.length) return h + '<li><span class="nm"><small>아직 장식이 없어요. 촌장의 상점에서 살 수 있어요!</small></span></li>';
+  return h + owned.map(o => {
+    const on = save.equipped[OUTFITS[o].slot] === o;
+    return `<li class="${on ? 'worn' : ''}">${previewHtml(o)}<span class="nm">${OUTFITS[o].name}<small>${OUTFIT_SLOTS[OUTFITS[o].slot]} · ${OUTFITS[o].desc}</small></span><button data-wear="${o}">${on ? '해제' : '착용'}</button></li>`;
+  }).join('');
+}
+function toggleWear(o) {
+  const slot = OUTFITS[o].slot;
+  if (!save.wardrobe[o]) return;
+  if (save.equipped[slot] === o) delete save.equipped[slot]; else save.equipped[slot] = o;
+  persist(); renderInv(); sfx(900, .08, 'triangle');
 }
 function useItem(k) {
   if (count(k) <= 0) return;
@@ -585,8 +627,8 @@ function useItem(k) {
   toast(`${ITEMS[k].icon} ${ITEMS[k].name}을(를) 사용했어요 — ${ITEMS[k].desc}`);
 }
 $('inv-list').addEventListener('click', e => {
-  const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]');
-  if (b) eatFruit(b.dataset.eat); else if (u) useItem(u.dataset.use);
+  const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]'), w = e.target.closest('[data-wear]');
+  if (b) eatFruit(b.dataset.eat); else if (u) useItem(u.dataset.use); else if (w) toggleWear(w.dataset.wear);
 });
 function toggleInv(force) {
   const open = force !== undefined ? force : $('inv').classList.contains('hidden');
@@ -633,7 +675,7 @@ function useDaily(id) { const t = save.talks[id]; save.talks[id] = t && t.d === 
 // 대사 한 줄 표시. choices 없으면 '다음' 버튼 하나. 타자 효과.
 function say(speakerId, name, text, choices, onNext) {
   const npcId = dlg.npcId;
-  $('dlg-portrait').src = `assets/characters/${speakerId}.png`;
+  $('dlg-portrait').src = portraitFor(speakerId);
   $('dlg-name').textContent = name;
   $('dlg-hearts').textContent = hearts(save.affection[npcId] || 0);
   const box = $('dlg-choices'); box.innerHTML = '';
@@ -696,11 +738,22 @@ function closeShop() {
   if (dlg) { $('dialog').classList.remove('hidden'); say('chief', NPCS.chief.name, '……더 필요한 건 없어? 또 와.', null, () => menu(false)); }
 }
 function renderShop() {
-  $('shop-coins').textContent = save.coins;
+  $('shop-coins').textContent = save.coins; renderShopOutfits();
   $('shop-sell').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`).join('');
   const buyRow = (k, icon, name, desc, price, full) => `<li><span class="ic">${icon}</span><span class="nm">${name} (보유 ${count(k)})<small>${desc}</small></span><button data-buy="${k}" ${save.coins < price || full ? 'disabled' : ''}>🪙 ${price}</button></li>`;
   $('shop-buy').innerHTML = FRUIT_ORDER.map(f => buyRow(f, FRUITS[f].icon, FRUITS[f].name, '먹거나 선물할 수 있어요', BUY_PRICE[f], count(f) >= FRUIT_MAX)).join('') +
     ITEM_ORDER.map(k => buyRow(k, ITEMS[k].icon, ITEMS[k].name, ITEMS[k].desc, ITEMS[k].price, count(k) >= FRUIT_MAX)).join('');
+}
+function renderShopOutfits() {
+  $('shop-outfit').innerHTML = OUTFIT_ORDER.map(o => {
+    const d = OUTFITS[o], owned = save.wardrobe[o];
+    return `<li>${previewHtml(o)}<span class="nm">${d.name}<small>${OUTFIT_SLOTS[d.slot]} · ${d.desc}</small></span><button data-outfit="${o}" ${owned || save.coins < d.price ? 'disabled' : ''}>${owned ? '보유 중' : '🪙 ' + d.price}</button></li>`;
+  }).join('');
+}
+function buyOutfit(o) {
+  const d = OUTFITS[o]; if (save.wardrobe[o] || save.coins < d.price) return;
+  save.coins -= d.price; save.wardrobe[o] = true; save.equipped[d.slot] = o;   // 사면 바로 착용
+  persist(); updateHud(); renderShop(); sfx(1100, .15, 'triangle'); toast(`${d.name}을(를) 샀어요! 루리가 바로 착용했어요`);
 }
 function sellFruit(f, all) {
   const n = all ? count(f) : Math.min(1, count(f)); if (n <= 0) return;
@@ -714,8 +767,8 @@ function buyThing(k) {
   persist(); updateHud(); renderShop(); sfx(880, .1, 'triangle');
 }
 $('shop').addEventListener('click', e => {
-  const s = e.target.closest('[data-sell]'), sa = e.target.closest('[data-sellall]'), b = e.target.closest('[data-buy]');
-  if (s) sellFruit(s.dataset.sell, false); else if (sa) sellFruit(sa.dataset.sellall, true); else if (b) buyThing(b.dataset.buy);
+  const s = e.target.closest('[data-sell]'), sa = e.target.closest('[data-sellall]'), b = e.target.closest('[data-buy]'), of = e.target.closest('[data-outfit]');
+  if (of) buyOutfit(of.dataset.outfit); else if (s) sellFruit(s.dataset.sell, false); else if (sa) sellFruit(sa.dataset.sellall, true); else if (b) buyThing(b.dataset.buy);
 });
 $('shop-close').onclick = closeShop;
 function giftLeft(id) { const g = save.gifts[id]; return !g || g.d !== today() ? GIFT_DAILY_LIMIT : Math.max(0, GIFT_DAILY_LIMIT - g.n); }
@@ -775,5 +828,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();
