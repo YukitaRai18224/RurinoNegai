@@ -12,6 +12,7 @@
 
 <div id="hud">
   <div class="pill" id="hud-stars">⭐ <b id="total-stars">0</b> / 100</div>
+  <div class="pill" id="hud-coin" title="별 코인">🪙 <b id="coins">0</b></div>
   <div class="pill" id="hud-region"></div>
   <div class="pill small" id="hud-next"></div>
   <div class="pill" id="hud-fruit"></div>
@@ -38,6 +39,18 @@
   <ul id="inv-list"></ul>
   <p class="hint">나무에서 과일을 채집해요. 먹으면 잠깐 효과가 생기고, NPC에게 대화 메뉴의 🎁로 선물할 수 있어요. (열기/닫기: I)</p>
   <button id="inv-close">닫기</button>
+</div>
+
+<div id="shop" class="hidden">
+  <div class="box">
+    <h2>🛒 촌장의 상점 <span class="coin">🪙 <b id="shop-coins">0</b> 별 코인</span></h2>
+    <div class="cols">
+      <div><h3>과일 팔기</h3><ul id="shop-sell"></ul></div>
+      <div><h3>사기</h3><ul id="shop-buy"></ul></div>
+    </div>
+    <p class="hint">별을 주우면 별 코인 +5! 과일을 팔아서도 모을 수 있어요.</p>
+    <button id="shop-close">닫기 (Esc)</button>
+  </div>
 </div>
 
 <div id="modal" class="hidden">

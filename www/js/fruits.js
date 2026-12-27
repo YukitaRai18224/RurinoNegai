@@ -18,3 +18,15 @@ const FAVORITE_FRUIT = {
   chief: 'orange', yoru: 'apple', sora: 'peach', yami: 'banana', raika: 'apple', lisa: 'orange', queen: 'banana',
   neko: 'peach', blue: 'banana', purple: 'apple', oz: 'orange', serene: 'peach', mimi: 'banana', bada: 'orange', nakhwa: 'peach',
 };
+
+// ---- 별 코인 / 촌장의 상점 ----
+const COIN_PER_STAR = 5;                                                    // 별 1개를 주울 때 얻는 별 코인
+const SELL_PRICE = { apple: 8, banana: 8, orange: 10, peach: 12 };          // 촌장에게 과일을 팔 때 (개당)
+const BUY_PRICE  = { apple: 16, banana: 16, orange: 20, peach: 24 };        // 촌장에게 과일을 살 때 (개당)
+// 상점에서 파는 도구 (가방에서 '사용')
+const ITEMS = {
+  tea: { name: '따뜻한 차', icon: '☕', desc: '네 가지 과일 효과를 한꺼번에 (60초)', price: 60 },
+  map: { name: '별 지도',   icon: '🗺️', desc: '가장 가까운 별 방향을 3분 동안 표시', price: 40 },
+};
+const ITEM_ORDER = Object.keys(ITEMS);
+const MAP_SEC = 180;

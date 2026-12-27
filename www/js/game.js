@@ -25,12 +25,14 @@ const $ = id => document.getElementById(id);
 
 // ---------- 저장 상태 ----------
 let save = loadSave();
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} }   // 저장소를 못 쓰는 환경(샌드박스 등)에서도 게임은 계속 진행
 
+function totalStarsOf(sv) { return REGION_ORDER.reduce((n, id) => n + (sv.collected[id] || []).length, 0); }
 function regionStars(id) { return (save.collected[id] || []).length; }
 function totalStars() { return REGION_ORDER.reduce((n, id) => n + regionStars(id), 0); }
 function keysEarned() { const t = totalStars(); return KEY_THRESHOLDS.filter(k => t >= k).length; }
@@ -226,6 +228,7 @@ function startFade(cb) { fadeDir = 1; fadeCb = cb; paused = true; }
 const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 addEventListener('keydown', e => {
   if (narrationOpen()) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) closeNarration(); e.preventDefault(); return; }
+  if (shopOpen()) { if (e.code === 'Escape') closeShop(); e.preventDefault(); return; }
   if (dialogOpen()) {
     if (['Space', 'Enter', 'KeyE'].includes(e.code)) { if (!e.repeat) dialogAdvance(); e.preventDefault(); }
     else if (/^Digit[1-9]$/.test(e.code)) { dialogChoose(+e.code.slice(5) - 1); e.preventDefault(); }
@@ -273,7 +276,7 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add
 function showBanner(msg) { const b = $('banner'); b.textContent = msg; b.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), 2200); }
 function updateHud() {
   const t = totalStars();
-  $('total-stars').textContent = t;
+  $('total-stars').textContent = t; $('coins').textContent = save.coins;
   $('hud-region').textContent = `${map.def.icon} ${map.def.name}${zoneName() ? ' · ' + zoneName() : ''}  ⭐ ${regionStars(region)}/${map.def.stars}`;
   const goals = [[CAT_UNLOCK_STARS, '고양이들의 마을'], ...KEY_THRESHOLDS.map(k => [k, '열쇠']), [SKY_UNLOCK_STARS, '하늘의 성']];
   const next = goals.find(([n]) => t < n);
@@ -301,7 +304,7 @@ $('btn-reset').onclick = () => {      // confirm() 대신 2단계 버튼 (confir
     resetTimer = setTimeout(() => { resetTimer = null; b.textContent = '처음부터 다시'; }, 3000); return;
   }
   clearTimeout(resetTimer); resetTimer = null; b.textContent = '처음부터 다시';
-  save = freshSave(); persist(); $('panel').classList.add('hidden'); enterRegion('rain');
+  save = freshSave(); save.coins = 0; persist(); $("panel").classList.add("hidden"); enterRegion("rain");
 };
 
 function checkKeyModal() {
@@ -331,9 +334,10 @@ function collectStars() {
     const dx = (s.x + 0.5) * TILE - player.x, dy = (s.y + 0.5) * TILE - player.y;
     if (dx * dx + dy * dy < (TILE * 0.55 * (buffOn('banana') ? 1.9 : 1)) ** 2) {
       const before = totalStars();
-      got.push(i); sfx(980 + got.length * 12, .15);
+      got.push(i); save.coins += COIN_PER_STAR; sfx(980 + got.length * 12, .15);
       const after = totalStars();
       persist(); updateHud();
+      toast(`⭐ 별 발견! 🪙 +${COIN_PER_STAR}`);
       announceMilestones(before, after);
       checkKeyModal();
     }
@@ -569,9 +573,21 @@ function eatFruit(f) {
 }
 function renderInv() {
   $('hud-fruit').textContent = FRUIT_ORDER.map(f => `${FRUITS[f].icon}${count(f)}`).join(' ');
-  $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('');
+  $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('') +
+    ITEM_ORDER.map(k => `<li><span class="ic">${ITEMS[k].icon}</span><span class="nm">${ITEMS[k].name} × ${count(k)}<small>${ITEMS[k].desc}</small></span><button data-use="${k}" ${count(k) ? '' : 'disabled'}>사용</button></li>`).join('');
 }
-$('inv-list').addEventListener('click', e => { const b = e.target.closest('[data-eat]'); if (b) eatFruit(b.dataset.eat); });
+function useItem(k) {
+  if (count(k) <= 0) return;
+  save.inventory[k] = count(k) - 1;
+  if (k === 'tea') FRUIT_ORDER.forEach(f => { buffs[f] = time + BUFF_SEC; });
+  if (k === 'map') buffs.peach = time + MAP_SEC;
+  persist(); updateHud(); sfx(1040, .2, 'triangle');
+  toast(`${ITEMS[k].icon} ${ITEMS[k].name}을(를) 사용했어요 — ${ITEMS[k].desc}`);
+}
+$('inv-list').addEventListener('click', e => {
+  const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]');
+  if (b) eatFruit(b.dataset.eat); else if (u) useItem(u.dataset.use);
+});
 function toggleInv(force) {
   const open = force !== undefined ? force : $('inv').classList.contains('hidden');
   $('inv').classList.toggle('hidden', !open); if (open) $('panel').classList.add('hidden');
@@ -633,8 +649,8 @@ function say(speakerId, name, text, choices, onNext) {
   clearInterval(typeTimer);
   typeTimer = setInterval(() => { textEl.textContent = text.slice(0, ++i); if (i >= text.length) dlg.full(); }, 28);
 }
-function dialogAdvance() { if (!dlg) return; if (dlg.full) dlg.full(); else if (dlg.choices && dlg.choices.length === 1) dialogChoose(0); }
-function dialogChoose(i) { if (dlg && dlg.choices && dlg.choices[i]) dlg.choices[i].fn(); }
+function dialogAdvance() { if (!dlg || shopOpen()) return; if (dlg.full) dlg.full(); else if (dlg.choices && dlg.choices.length === 1) dialogChoose(0); }
+function dialogChoose(i) { if (dlg && !shopOpen() && dlg.choices && dlg.choices[i]) dlg.choices[i].fn(); }
 function closeDialog() { clearInterval(typeTimer); dlg = null; $('dialog').classList.add('hidden'); $('dlg-gain').textContent = ''; updateNearNpc(); }
 
 function startTalk(id) {
@@ -663,12 +679,45 @@ function menu(first) {
   const id = dlg.npcId, n = NPCS[id];
   const left = dailyLeft(id);
   const text = first ? '무슨 이야기를 할까?' : (left > 0 ? '무슨 이야기를 할까?' : '(오늘은 이미 충분히 이야기했어. 그래도 수다는 언제나 환영!)');
-  say('ruri', '루리', text, [
+  const choices = [
     { label: '💬 이야기하기', fn: () => topic() },
     { label: '🎁 선물하기', fn: () => giftMenu() },
-    { label: '👋 또 올게!', fn: () => say(id, n.name, '응, 또 와!', null, closeDialog) },
-  ]);
+  ];
+  if (id === 'chief') choices.push({ label: '🛒 상점', fn: () => say('chief', n.name, '……필요한 게 있으면 골라 봐. 과일은 비싸게 사고 싸게 파는 게 장사의 기본이니까, 이해해 줘.', null, openShop) });
+  choices.push({ label: '👋 또 올게!', fn: () => say(id, n.name, '응, 또 와!', null, closeDialog) });
+  say('ruri', '루리', text, choices);
 }
+
+// ---------- 촌장의 상점 ----------
+const shopOpen = () => !$('shop').classList.contains('hidden');
+function openShop() { $('dialog').classList.add('hidden'); renderShop(); $('shop').classList.remove('hidden'); }
+function closeShop() {
+  $('shop').classList.add('hidden');
+  if (dlg) { $('dialog').classList.remove('hidden'); say('chief', NPCS.chief.name, '……더 필요한 건 없어? 또 와.', null, () => menu(false)); }
+}
+function renderShop() {
+  $('shop-coins').textContent = save.coins;
+  $('shop-sell').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`).join('');
+  const buyRow = (k, icon, name, desc, price, full) => `<li><span class="ic">${icon}</span><span class="nm">${name} (보유 ${count(k)})<small>${desc}</small></span><button data-buy="${k}" ${save.coins < price || full ? 'disabled' : ''}>🪙 ${price}</button></li>`;
+  $('shop-buy').innerHTML = FRUIT_ORDER.map(f => buyRow(f, FRUITS[f].icon, FRUITS[f].name, '먹거나 선물할 수 있어요', BUY_PRICE[f], count(f) >= FRUIT_MAX)).join('') +
+    ITEM_ORDER.map(k => buyRow(k, ITEMS[k].icon, ITEMS[k].name, ITEMS[k].desc, ITEMS[k].price, count(k) >= FRUIT_MAX)).join('');
+}
+function sellFruit(f, all) {
+  const n = all ? count(f) : Math.min(1, count(f)); if (n <= 0) return;
+  save.inventory[f] = count(f) - n; save.coins += n * SELL_PRICE[f];
+  persist(); updateHud(); renderShop(); sfx(1320, .08, 'triangle');
+}
+function buyThing(k) {
+  const price = FRUITS[k] ? BUY_PRICE[k] : ITEMS[k].price;
+  if (save.coins < price || count(k) >= FRUIT_MAX) return;
+  save.coins -= price; save.inventory[k] = count(k) + 1;
+  persist(); updateHud(); renderShop(); sfx(880, .1, 'triangle');
+}
+$('shop').addEventListener('click', e => {
+  const s = e.target.closest('[data-sell]'), sa = e.target.closest('[data-sellall]'), b = e.target.closest('[data-buy]');
+  if (s) sellFruit(s.dataset.sell, false); else if (sa) sellFruit(sa.dataset.sellall, true); else if (b) buyThing(b.dataset.buy);
+});
+$('shop-close').onclick = closeShop;
 function giftLeft(id) { const g = save.gifts[id]; return !g || g.d !== today() ? GIFT_DAILY_LIMIT : Math.max(0, GIFT_DAILY_LIMIT - g.n); }
 function giftMenu() {
   const id = dlg.npcId, owned = FRUIT_ORDER.filter(f => count(f) > 0);
@@ -726,5 +775,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();

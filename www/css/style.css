@@ -68,3 +68,15 @@ canvas { display: block; width: 100vw; height: 100vh; }
 #inv-list .ic { font-size: 26px; } #inv-list .nm { flex: 1; } #inv-list small { display: block; color: #888; font-size: 11px; }
 #inv button { border: 0; background: #7b8cde; color: #fff; padding: 6px 12px; border-radius: 10px; cursor: pointer; font-size: 14px; }
 #inv button:disabled { background: #ccc; cursor: default; }
+
+#shop { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 7; }
+#shop .box { background: #fffaf0; color: #333; border-radius: 16px; padding: 18px 22px; width: min(680px, calc(100vw - 20px)); max-height: calc(100vh - 20px); overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+#shop h2 { margin: 0 0 10px; font-size: 18px; } #shop h3 { margin: 0 0 6px; font-size: 14px; color: #8a6a3a; }
+#shop .coin { float: right; font-size: 15px; color: #b07a00; }
+#shop .cols { display: flex; gap: 18px; flex-wrap: wrap; } #shop .cols > div { flex: 1; min-width: 250px; }
+#shop ul { list-style: none; padding: 0; margin: 0 0 8px; }
+#shop li { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid #eadfc8; font-size: 14px; }
+#shop li .ic { font-size: 24px; } #shop li .nm { flex: 1; min-width: 0; } #shop li small { display: block; color: #888; font-size: 11px; }
+#shop button { border: 0; background: #7b8cde; color: #fff; padding: 5px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+#shop button:disabled { background: #ccc; cursor: default; }
+#shop-close { margin-top: 6px; padding: 8px 16px !important; font-size: 14px !important; }
