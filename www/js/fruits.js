@@ -30,3 +30,11 @@ const ITEMS = {
 };
 const ITEM_ORDER = Object.keys(ITEMS);
 const MAP_SEC = 180;
+
+// ---------- 솜사탕 (간식 · 선물 전용) ----------
+// 기본 솜사탕은 촌장 상점에서 사고, 리사의 작업대에서 '솜사탕 + 과일'로 맛을 입힙니다.
+// NPC: 기본 맛/비선호 과일 맛 CANDY_OK, 선호 과일 맛 CANDY_LOVE.  콩콩이: 맛에 상관없이 PET_CANDY_GAIN (과일은 PET_FRUIT_GAIN)
+const CANDY_PRICE = 25, CANDY_LOVE = 12, CANDY_OK = 8, PET_CANDY_GAIN = 8, PET_FRUIT_GAIN = 5;
+const CANDIES = { candy: { name: '솜사탕', icon: '🍥', flavor: null, desc: '폭신달콤한 솜사탕. 리사의 작업대에서 과일 맛을 입힐 수 있어요' } };
+for (const f of FRUIT_ORDER) CANDIES['candy_' + f] = { name: `${FRUITS[f].name}맛 솜사탕`, icon: '🍥' + FRUITS[f].icon, flavor: f, desc: `${FRUITS[f].name} 향이 나는 솜사탕 (선물용)` };
+const CANDY_ORDER = Object.keys(CANDIES);

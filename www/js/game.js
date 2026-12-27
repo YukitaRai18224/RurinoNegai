@@ -129,7 +129,7 @@ function buildRegion(id) {
   const npcCand = reach.filter(([x, y]) => !taken.has(x + ',' + y) && !path[y][x] &&
     gates.every(g => Math.abs(g.x - x) + Math.abs(g.y - y) >= 3) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) > 2);
   for (let i = npcCand.length - 1; i > 0; i--) { const j = Math.floor(nr() * (i + 1)); [npcCand[i], npcCand[j]] = [npcCand[j], npcCand[i]]; }
-  for (const nid of NPC_ORDER.filter(n => NPCS[n].region === id)) {
+  for (const nid of NPC_ORDER.filter(n => NPCS[n].region === id && !NPCS[n].pet)) {
     const nz = NPCS[nid].zone ? zones.findIndex(z => z.id === NPCS[nid].zone) : -1;
     const inZ = c => nz < 0 || zoneOf[c[1]][c[0]] === nz;
     const spaced = c => npcs.every(n => Math.abs(n.x - c[0]) + Math.abs(n.y - c[1]) >= 4);
@@ -389,7 +389,7 @@ function update(dt) {
   if (concert) { updateConcert(dt); return; }
   updateParticles(dt);
   if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden') || !$('timeslip').classList.contains('hidden')) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
-  advanceTime(dt);
+  advanceTime(dt); updatePet(dt);
   let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
   if (dx || dy) {
     const l = Math.hypot(dx, dy); dx /= l; dy /= l; player.face = [dx, dy]; player.walk += dt * 10;
@@ -555,6 +555,7 @@ function render() {
   const actors = map.npcs.map(n => ({ y: (n.y + 0.5) * TILE + 14, draw: () => drawNpc(n) }));
   map.fruits.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 14, draw: () => drawFruitSpot(f, i) }));
   actors.push({ y: player.y + 14, draw: drawPlayer });
+  if (pet.reg === region) actors.push({ y: pet.y + 14, draw: drawPet });
   actors.sort((a, b) => a.y - b.y).forEach(a => a.draw());
   if (buffOn('peach')) drawRadar();
   ctx.restore();
@@ -637,22 +638,40 @@ function updateNearNpc() {
     const d = Math.hypot((f.x + 0.5) * TILE - player.x, (f.y + 0.5) * TILE - player.y);
     if (d < fd) { fd = d; bf = { f, i }; }
   });
+  nearPet = false;
   nearFruit = bf && (!best || fd < bd) ? bf : null;     // NPC와 나무가 둘 다 가까우면 더 가까운 쪽
   if (nearFruit) nearNpc = null;
-  const h = $('interact-hint'), target = nearNpc || nearFruit;
+  if (!nearNpc && !nearFruit && pet.reg === region && Math.hypot(pet.x - player.x, pet.y - player.y) < TILE * 1.4) nearPet = true;
+  const h = $('interact-hint'), target = nearNpc || nearFruit || nearPet;
   h.classList.toggle('hidden', !target);
   if (nearNpc) h.textContent = `💬 Space / E : ${NPCS[nearNpc.id].name}와(과) 대화`;
+  else if (nearPet) h.textContent = '🐾 Space / E : 콩콩이와 놀기';
   else if (nearFruit) { const fr = FRUITS[nearFruit.f.fruit]; h.textContent = fruitReady(nearFruit.i) ? `${fr.icon} Space / E : ${fr.name} 채집` : `🌱 ${fr.name} 나무 (열매가 다시 자라는 중)`; }
   $('btn-act').classList.toggle('near', !!target);
 }
 canvas.addEventListener('pointerdown', () => { if (concert) concertWave(); });
 function tryInteract() {
   if (paused || narrationOpen() || dialogOpen()) return;
-  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i);
+  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i); else if (nearPet) startTalk('kongkong');
 }
 
 // ---------- 과일 채집 / 가방 / 버프 ----------
-let nearFruit = null;
+let nearFruit = null, nearPet = false;
+const pet = { x: 0, y: 0, reg: null, flip: false, moving: false };
+function updatePet(dt) {
+  if (pet.reg !== region) { pet.reg = region; pet.x = player.x; pet.y = player.y + 20; }
+  const f = player.face || [0, 1], tx = player.x - f[0] * 34 + (f[0] ? 0 : 14), ty = player.y - f[1] * 30 + 16, d = Math.hypot(tx - pet.x, ty - pet.y);
+  pet.moving = d > 6;
+  if (d > 420) { pet.x = tx; pet.y = ty; }
+  else if (d > 6) { const sp = Math.min(d * 5, 240) * dt; pet.x += (tx - pet.x) / d * sp; pet.y += (ty - pet.y) / d * sp; if (Math.abs(tx - pet.x) > 3) pet.flip = tx < pet.x; }
+}
+function drawPet() {
+  const im = IMAGES.kongkong, hop = pet.moving ? Math.abs(Math.sin(time * 12)) * 7 : Math.abs(Math.sin(time * 2.5)) * 1.5, s = SPRITE * 1.35;
+  ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(pet.x, pet.y + 14, 15 - hop * .4, 5, 0, 0, 7); ctx.fill();
+  if (!im) { ctx.font = `${TILE * .6}px serif`; ctx.textAlign = 'center'; ctx.fillText('⭐', pet.x, pet.y - hop); return; }
+  ctx.save(); ctx.translate(pet.x, 0); if (pet.flip) ctx.scale(-1, 1); ctx.drawImage(im, -s / 2, pet.y + 14 - s - hop + 2, s, s); ctx.restore();
+  if (nearPet && !dialogOpen()) { ctx.font = `${TILE * .5}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000'; ctx.fillText('💬', pet.x + s * .35, pet.y - s * .45 + Math.sin(time * 5) * 3); }
+}
 const buffs = {};                                   // 과일 id -> 끝나는 게임 시간(초)
 const buffOn = id => (buffs[id] || 0) > time;
 const fruitKey = i => `${region}:${i}`;
@@ -681,6 +700,7 @@ function eatFruit(f) {
 function renderInv() {
   $('hud-fruit').textContent = FRUIT_ORDER.map(f => `${FRUITS[f].icon}${count(f)}`).join(' ');
   $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('') +
+    CANDY_ORDER.filter(k => k === 'candy' || count(k) > 0).map(k => `<li><span class="ic">${CANDIES[k].icon}</span><span class="nm">${CANDIES[k].name} × ${count(k)}<small>${CANDIES[k].desc}</small></span><button disabled>선물용</button></li>`).join('') +
     ITEM_ORDER.map(k => `<li><span class="ic">${ITEMS[k].icon}</span><span class="nm">${ITEMS[k].name} × ${count(k)}<small>${ITEMS[k].desc}</small></span><button data-use="${k}" ${count(k) ? '' : 'disabled'}>사용</button></li>`).join('') + wardrobeHtml();
 }
 // ---------- 옷장 (루리의 의상·장식) ----------
@@ -811,10 +831,16 @@ function menu(first) {
   const id = dlg.npcId, n = NPCS[id];
   const left = dailyLeft(id);
   const text = first ? '무슨 이야기를 할까?' : (left > 0 ? '무슨 이야기를 할까?' : '(오늘은 이미 충분히 이야기했어. 그래도 수다는 언제나 환영!)');
-  const choices = [
+  const choices = n.pet ? [
+    { label: '🤚 쓰다듬기', fn: () => petPat() },
+    { label: '🍥 간식 주기', fn: () => giftMenu() },
+  ] : [
     { label: '💬 이야기하기', fn: () => topic() },
     { label: '🎁 선물하기', fn: () => giftMenu() },
   ];
+  if (id === 'lisa') choices.push({ label: '🔧 리사의 작업대', fn: () => workbench() });
+  if (n.pet) return say('ruri', '루리', '콩콩이와 뭘 할까?', [...choices.slice(0, 2), { label: '👋 다음에 또!', fn: () => say(id, n.name, n.ok, null, closeDialog) }]);
+
   if (id === 'chief') choices.push({ label: '🛒 상점', fn: () => say('chief', n.name, '……필요한 게 있으면 골라 봐. 과일은 비싸게 사고 싸게 파는 게 장사의 기본이니까, 이해해 줘.', null, openShop) });
   if (id === 'blue') choices.push({ label: '🎫 콘서트', fn: () => concertDesk() });
   if (id === 'yami' && isConcertDay() && isFreeConcert()) choices.push({ label: '🎫 콘서트 티켓', fn: () => yamiTicket() });
@@ -852,7 +878,8 @@ function renderShop() {
   $('shop-sell').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`).join('');
   const buyRow = (k, icon, name, desc, price, full) => `<li><span class="ic">${icon}</span><span class="nm">${name} (보유 ${count(k)})<small>${desc}</small></span><button data-buy="${k}" ${save.coins < price || full ? 'disabled' : ''}>🪙 ${price}</button></li>`;
   $('shop-buy').innerHTML = FRUIT_ORDER.map(f => buyRow(f, FRUITS[f].icon, FRUITS[f].name, '먹거나 선물할 수 있어요', BUY_PRICE[f], count(f) >= FRUIT_MAX)).join('') +
-    ITEM_ORDER.map(k => buyRow(k, ITEMS[k].icon, ITEMS[k].name, ITEMS[k].desc, ITEMS[k].price, count(k) >= FRUIT_MAX)).join('');
+    ITEM_ORDER.map(k => buyRow(k, ITEMS[k].icon, ITEMS[k].name, ITEMS[k].desc, ITEMS[k].price, count(k) >= FRUIT_MAX)).join('') +
+    buyRow('candy', CANDIES.candy.icon, CANDIES.candy.name, '선물용 · 리사의 작업대에서 맛을 입힐 수 있어요', CANDY_PRICE, count('candy') >= FRUIT_MAX);
 }
 function renderShopOutfits() {
   $('shop-outfit').innerHTML = OUTFIT_ORDER.filter(o => !OUTFITS[o].seller).map(o => {
@@ -871,7 +898,7 @@ function sellFruit(f, all) {
   persist(); updateHud(); renderShop(); sfx(1320, .08, 'triangle');
 }
 function buyThing(k) {
-  const price = FRUITS[k] ? BUY_PRICE[k] : ITEMS[k].price;
+  const price = FRUITS[k] ? BUY_PRICE[k] : CANDIES[k] ? CANDY_PRICE : ITEMS[k].price;
   if (save.coins < price || count(k) >= FRUIT_MAX) return;
   save.coins -= price; save.inventory[k] = count(k) + 1;
   persist(); updateHud(); renderShop(); sfx(880, .1, 'triangle');
@@ -883,24 +910,50 @@ $('shop').addEventListener('click', e => {
 $('shop-close').onclick = closeShop;
 function giftLeft(id) { const g = save.gifts[id]; return !g || g.d !== today() ? GIFT_DAILY_LIMIT : Math.max(0, GIFT_DAILY_LIMIT - g.n); }
 function giftMenu() {
-  const id = dlg.npcId, owned = FRUIT_ORDER.filter(f => count(f) > 0);
-  if (!owned.length) return say('ruri', '루리', '(선물할 과일이 없네… 나무에서 열매를 따 와야겠다!)', null, () => menu(false));
-  say('ruri', '루리', '어떤 과일을 선물할까?', [
-    ...owned.map(f => ({ label: `${FRUITS[f].icon} ${FRUITS[f].name} (${count(f)})`, fn: () => giveFruit(f) })),
+  const id = dlg.npcId, n = NPCS[id], isPet = !!n.pet;
+  const snacks = [...FRUIT_ORDER.filter(f => count(f) > 0).map(f => [f, `${FRUITS[f].icon} ${FRUITS[f].name}`]), ...CANDY_ORDER.filter(k => count(k) > 0).map(k => [k, `${CANDIES[k].icon} ${CANDIES[k].name}`])];
+  if (!snacks.length) return say('ruri', '루리', isPet ? '(콩콩이에게 줄 간식이 없네… 과일을 따거나 솜사탕을 사 와야겠다!)' : '(선물할 게 없네… 과일을 따거나 촌장 상점에서 솜사탕을 사 와야겠다!)', null, () => menu(false));
+  say('ruri', '루리', isPet ? '콩콩이에게 뭘 줄까?' : '어떤 걸 선물할까?', [
+    ...snacks.map(([k, label]) => ({ label: `${label} (${count(k)})`, fn: () => giveFruit(k) })),
     { label: '취소', fn: () => menu(false), cls: 'next' },
   ]);
 }
-function giveFruit(f) {
-  const id = dlg.npcId, n = NPCS[id], fr = FRUITS[f];
-  if (giftLeft(id) <= 0)      // 한도 초과: 과일은 소모하지 않음
-    return say(id, n.name, `${fr.icon} 마음은 정말 고마워. 그런데 오늘은 이미 충분히 받았어. 아껴 뒀다가 내일 줘!`, null, () => menu(false));
-  save.inventory[f] = count(f) - 1;
+// 과일·솜사탕 선물 (NPC: 과일 GIFT_LOVE/OK, 솜사탕 CANDY_LOVE/OK · 콩콩이: 과일 PET_FRUIT_GAIN, 솜사탕은 맛 무관 PET_CANDY_GAIN)
+function giveFruit(k) {
+  const id = dlg.npcId, n = NPCS[id], cd = CANDIES[k], it = cd || FRUITS[k], fav = cd ? cd.flavor : k;
+  if (giftLeft(id) <= 0)      // 한도 초과: 간식은 소모하지 않음
+    return say(id, n.name, n.pet ? '콩… (배가 불러서 더 못 먹겠다는 듯 고개를 젓는다)' : `${it.icon} 마음은 정말 고마워. 그런데 오늘은 이미 충분히 받았어. 아껴 뒀다가 내일 줘!`, null, () => menu(false));
+  save.inventory[k] = count(k) - 1;
   const g = save.gifts[id]; save.gifts[id] = g && g.d === today() ? { d: g.d, n: g.n + 1 } : { d: today(), n: 1 };
-  const loved = FAVORITE_FRUIT[id] === f, gain = loved ? GIFT_LOVE : GIFT_OK;
-  if (loved) save.likesKnown[id] = f;
-  const lv = addAffection(id, gain); gainText(gain); sfx(loved ? 1000 : 700, .2, 'triangle');
-  const pre = loved ? `${fr.icon} 어, 이거 내가 제일 좋아하는 과일이야!\n` : `${fr.icon} ${fr.name}, 고마워!\n`;
-  say(id, n.name, pre + (loved ? n.love : n.ok), null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
+  const loved = !n.pet && !!fav && FAVORITE_FRUIT[id] === fav;
+  const gain = n.pet ? (cd ? PET_CANDY_GAIN : PET_FRUIT_GAIN) : cd ? (loved ? CANDY_LOVE : CANDY_OK) : (loved ? GIFT_LOVE : GIFT_OK);
+  if (loved) save.likesKnown[id] = fav;
+  const lv = addAffection(id, gain); gainText(gain); sfx(loved || n.pet ? 1000 : 700, .2, 'triangle');
+  const pre = n.pet ? `${it.icon} 냠냠…!\n` : loved ? `${it.icon} 어, 이거 내가 제일 좋아하는 ${cd ? '과일 맛 솜사탕' : '과일'}이야!\n` : `${it.icon} ${it.name}, 고마워!\n`;
+  say(id, n.name, pre + (loved || n.pet ? n.love : n.ok), null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
+}
+function petPat() {
+  const id = dlg.npcId, n = NPCS[id]; let gain = 0, lv = 0;
+  if (dailyLeft(id) > 0) { gain = GAIN_OK; useDaily(id); lv = addAffection(id, gain); }
+  gainText(gain); sfx(820, .12, 'triangle');
+  say(id, n.name, n.pat[Math.floor(Math.random() * n.pat.length)] + (gain ? '' : '\n(오늘은 호감도가 더 오르지 않아요. 간식은 줄 수 있어요!)'), null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
+}
+// ---------- 리사의 작업대: 솜사탕 + 과일 → 과일 맛 솜사탕 ----------
+function workbench() {
+  const id = dlg.npcId, n = NPCS[id];
+  say(id, n.name, `내 작업대야. 솜사탕(${count('candy')}개)에 과일을 섞으면 그 과일 맛이 나는 솜사탕이 돼… 신비롭지?`, [
+    ...FRUIT_ORDER.map(f => ({ label: `${FRUITS[f].icon} ${FRUITS[f].name}맛 만들기 (🍥${count('candy')} + ${FRUITS[f].icon}${count(f)})`, fn: () => craftCandy(f) })),
+    { label: '그만두기', fn: () => menu(false), cls: 'next' },
+  ]);
+}
+function craftCandy(f) {
+  const id = dlg.npcId, n = NPCS[id], k = 'candy_' + f, back = () => workbench();
+  if (count('candy') < 1) return say(id, n.name, '솜사탕이 없잖아. 촌장의 상점에서 사 와.', null, back);
+  if (count(f) < 1) return say(id, n.name, `${FRUITS[f].name}이(가) 없네. 나무에서 따 오든지 상점에서 사 와.`, null, back);
+  if (count(k) >= FRUIT_MAX) return say(id, n.name, '이 맛은 더 들 수 없을 만큼 많은데…', null, back);
+  save.inventory.candy = count('candy') - 1; save.inventory[f] = count(f) - 1; save.inventory[k] = count(k) + 1;
+  persist(); sfx(1200, .25, 'triangle'); toast(`${CANDIES[k].icon} ${CANDIES[k].name}이(가) 완성됐어요!`);
+  say(id, n.name, `……완성. ${CANDIES[k].name}이야. 어때, 연금술 같지?`, null, back);
 }
 function topic() {
   const id = dlg.npcId, n = NPCS[id];
@@ -919,7 +972,7 @@ function react(t, c) {
 function levelUp(id, lv, done) {
   const n = NPCS[id]; sfx(1200, .3, 'triangle');
   toast(`💖 ${n.name}와(과)의 관계가 '${LEVEL_NAMES[lv]}'이(가) 되었어요!`);
-  const ev = NPC_EVENTS.find(e => e.level === lv);
+  const ev = n.pet ? null : NPC_EVENTS.find(e => e.level === lv);
   if (!ev || save.events[`${id}:${ev.id}`]) return done();
   save.events[`${id}:${ev.id}`] = true; persist();
   const lines = ev.lines(n.name), step = k => k >= lines.length ? done() : say(id, n.name, lines[k], null, () => step(k + 1));
