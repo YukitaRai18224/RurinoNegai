@@ -648,7 +648,14 @@ function startTalk(id) {
     });
   } else {
     const lv = affectionLevel(save.affection[id] || 0);
-    say(id, n.name, n.greet[lv <= 1 ? 0 : lv <= 3 ? 1 : 2], null, () => menu(false));
+    // 이미 만난 다른 NPC에 대한 언급 대사: 처음 한 번만
+    const mk = Object.keys(n.mention || {}).find(o => save.met[o] && !save.events[`${id}:mention:${o}`]);
+    const after = () => {
+      if (!mk) return menu(false);
+      save.events[`${id}:mention:${mk}`] = true; persist();
+      say(id, n.name, n.mention[mk], null, () => menu(false));
+    };
+    say(id, n.name, n.greet[lv <= 1 ? 0 : lv <= 3 ? 1 : 2], null, after);
   }
 }
 function gainText(v) { const g = $('dlg-gain'); g.textContent = v ? `❤ +${v}` : ''; }
