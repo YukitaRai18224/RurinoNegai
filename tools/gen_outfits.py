@@ -55,9 +55,25 @@ def build(oid):
         p.d.line([(735, 800), (835, 420)], fill=OL, width=34); p.d.line([(735, 800), (835, 420)], fill=rgb('#8a5a2a'), width=18)
         p.d.pieslice([640, 220, 1020, 600], 180, 360, fill=rgb('#4a8fe0'), outline=OL, width=14)
         for a in (215, 250, 290, 325): p.d.line([(830, 410), (830 + 190 * math.cos(math.radians(a)), 410 + 190 * math.sin(math.radians(a)))], fill=rgb('#2a6ac0'), width=8)
+    elif oid == 'light_stick':   # 팡파레 응원봉: 파랑(블루) + 보라(퍼플) 반반 별
+        cx, cy, R, r = 900, 470, 100, 44
+        pts = []
+        for i in range(10):
+            a = math.radians(-90 + i * 36); rr = R if i % 2 == 0 else r
+            pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+        p.d.line([(735, 800), (880, 560)], fill=OL, width=40); p.d.line([(735, 800), (880, 560)], fill=rgb('#e8e8f4'), width=22)
+        circle(p, (878, 556), 20, '#9a5bd6', 10)
+        p.alpha_ell([cx - 140, cy - 140, cx + 140, cy + 140], '#ffe9ff', 90)          # 은은한 빛
+        p.poly(pts, '#3a8dff')
+        half = Image.new('RGBA', p.im.size, (0, 0, 0, 0)); from PIL import ImageDraw as _D
+        _D.Draw(half).polygon(pts, fill=rgb('#9a5bd6'))
+        mask = Image.new('L', p.im.size, 0); _D.Draw(mask).rectangle([cx, 0, S, S], fill=255)
+        p.im.paste(half, (0, 0), Image.composite(half.split()[3], Image.new('L', p.im.size, 0), mask))
+        p.d.line(pts + [pts[0]], fill=OL, width=14, joint='curve')
+        for x, y, r2 in ((cx - 30, cy - 20, 10), (cx + 36, cy + 8, 7)): circle(p, (x, y), r2, '#ffffff', 0)
     return p.im
 
-IDS = ['straw_hat', 'flower_crown', 'cat_ears', 'round_glasses', 'sunglasses', 'red_scarf', 'bow_tie', 'wings', 'umbrella']
+IDS = ['straw_hat', 'flower_crown', 'cat_ears', 'round_glasses', 'sunglasses', 'red_scarf', 'bow_tie', 'wings', 'umbrella', 'light_stick']
 if __name__ == '__main__':
     os.makedirs(DEST, exist_ok=True)
     for oid in IDS:

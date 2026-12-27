@@ -706,14 +706,17 @@ function startTalk(id) {
     });
   } else {
     const lv = affectionLevel(save.affection[id] || 0);
-    // 이미 만난 다른 NPC에 대한 언급 대사: 처음 한 번만
+    // 인사 뒤에 한 번만 나오는 추가 대사: 이미 만난 다른 NPC 언급, 루리가 착용한 장식에 대한 반응
+    const extra = [];
     const mk = Object.keys(n.mention || {}).find(o => save.met[o] && !save.events[`${id}:mention:${o}`]);
-    const after = () => {
-      if (!mk) return menu(false);
-      save.events[`${id}:mention:${mk}`] = true; persist();
-      say(id, n.name, n.mention[mk], null, () => menu(false));
-    };
-    say(id, n.name, n.greet[lv <= 1 ? 0 : lv <= 3 ? 1 : 2], null, after);
+    if (mk) { save.events[`${id}:mention:${mk}`] = true; extra.push(n.mention[mk]); }
+    for (const o of Object.values(save.equipped)) {
+      const t = (n.outfitReact || {})[o];
+      if (t && !save.events[`${id}:outfit:${o}`]) { save.events[`${id}:outfit:${o}`] = true; extra.push(t); }
+    }
+    if (extra.length) persist();
+    const playExtra = k => k >= extra.length ? menu(false) : say(id, n.name, extra[k], null, () => playExtra(k + 1));
+    say(id, n.name, n.greet[lv <= 1 ? 0 : lv <= 3 ? 1 : 2], null, () => playExtra(0));
   }
 }
 function gainText(v) { const g = $('dlg-gain'); g.textContent = v ? `❤ +${v}` : ''; }
@@ -726,8 +729,26 @@ function menu(first) {
     { label: '🎁 선물하기', fn: () => giftMenu() },
   ];
   if (id === 'chief') choices.push({ label: '🛒 상점', fn: () => say('chief', n.name, '……필요한 게 있으면 골라 봐. 과일은 비싸게 사고 싸게 파는 게 장사의 기본이니까, 이해해 줘.', null, openShop) });
+  if (n.goods) choices.push({ label: `🎤 ${OUTFITS[n.goods.item].name}`, fn: () => goodsMenu() });
   choices.push({ label: '👋 또 올게!', fn: () => say(id, n.name, '응, 또 와!', null, closeDialog) });
   say('ruri', '루리', text, choices);
+}
+
+// ---------- NPC 전용 장식 판매 (예: 퍼플의 팡파레 응원봉) ----------
+function goodsMenu() {
+  const id = dlg.npcId, n = NPCS[id], gd = n.goods, o = OUTFITS[gd.item];
+  if (save.wardrobe[gd.item]) return say(id, n.name, gd.owned, null, () => menu(false));
+  say(id, n.name, gd.ask.replace('{price}', o.price), [
+    { label: `🪙 ${o.price} 사기`, fn: () => buyGoods() },
+    { label: '다음에', fn: () => menu(false), cls: 'next' },
+  ]);
+}
+function buyGoods() {
+  const id = dlg.npcId, n = NPCS[id], gd = n.goods, o = OUTFITS[gd.item];
+  if (save.coins < o.price) return say(id, n.name, gd.poor, null, () => menu(false));
+  save.coins -= o.price; save.wardrobe[gd.item] = true; save.equipped[o.slot] = gd.item;
+  persist(); updateHud(); sfx(1100, .15, 'triangle'); toast(`${o.name}을(를) 샀어요! 루리가 바로 착용했어요`);
+  say(id, n.name, gd.thanks, null, () => menu(false));
 }
 
 // ---------- 촌장의 상점 ----------
@@ -745,7 +766,7 @@ function renderShop() {
     ITEM_ORDER.map(k => buyRow(k, ITEMS[k].icon, ITEMS[k].name, ITEMS[k].desc, ITEMS[k].price, count(k) >= FRUIT_MAX)).join('');
 }
 function renderShopOutfits() {
-  $('shop-outfit').innerHTML = OUTFIT_ORDER.map(o => {
+  $('shop-outfit').innerHTML = OUTFIT_ORDER.filter(o => !OUTFITS[o].seller).map(o => {
     const d = OUTFITS[o], owned = save.wardrobe[o];
     return `<li>${previewHtml(o)}<span class="nm">${d.name}<small>${OUTFIT_SLOTS[d.slot]} · ${d.desc}</small></span><button data-outfit="${o}" ${owned || save.coins < d.price ? 'disabled' : ''}>${owned ? '보유 중' : '🪙 ' + d.price}</button></li>`;
   }).join('');
