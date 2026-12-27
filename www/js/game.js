@@ -145,6 +145,14 @@ function buildRegion(id) {
     pos = pos || npcCand.filter(inZ).pop() || npcCand.pop();
     if (pos) { npcs.push({ id: nid, x: pos[0], y: pos[1] }); taken.add(pos[0] + ',' + pos[1]); }
   }
+  // 분신술: clones 가 있는 NPC는 같은 맵 곳곳에 같은 NPC(같은 호감도·대화)가 더 서 있음
+  for (const nid of NPC_ORDER.filter(n => NPCS[n].region === id && NPCS[n].clones)) {
+    for (let k = 0; k < NPCS[nid].clones; k++) {
+      const same = npcs.filter(n => n.id === nid), far = d => c => same.every(n => Math.abs(n.x - c[0]) + Math.abs(n.y - c[1]) >= d) && npcs.every(n => Math.abs(n.x - c[0]) + Math.abs(n.y - c[1]) >= 3);
+      const pos = [9, 7, 5, 3].map(d => npcCand.find(c => !taken.has(c[0] + ',' + c[1]) && far(d)(c))).find(Boolean);
+      if (pos) { npcs.push({ id: nid, x: pos[0], y: pos[1], clone: true }); taken.add(pos[0] + ',' + pos[1]); }
+    }
+  }
 
   // 과일 나무: 별/NPC와 다른 난수 사용(기존 배치 불변). 구역마다 고르게, 4종류가 순환 배정
   const frr = mulberry32(hashStr(id + 'fruit')), fruits = [];
