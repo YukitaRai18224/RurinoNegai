@@ -38,3 +38,6 @@ const CANDY_PRICE = 25, CANDY_LOVE = 12, CANDY_OK = 8, PET_CANDY_GAIN = 8, PET_F
 const CANDIES = { candy: { name: '솜사탕', icon: '🍥', flavor: null, desc: '폭신달콤한 솜사탕. 리사의 작업대에서 과일 맛을 입힐 수 있어요' } };
 for (const f of FRUIT_ORDER) CANDIES['candy_' + f] = { name: `${FRUITS[f].name}맛 솜사탕`, icon: '🍥' + FRUITS[f].icon, flavor: f, desc: `${FRUITS[f].name} 향이 나는 솜사탕 (선물용)` };
 const CANDY_ORDER = Object.keys(CANDIES);
+
+// ---------- 낙화의 쓰리 카드 몬테 ----------
+const MONTE_REWARD = 5, MONTE_DAILY_REWARDS = 2;   // 정답 보상(별 코인)과 게임 속 하루 보상 횟수 (게임 자체는 무제한)

@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -129,7 +129,7 @@ function buildRegion(id) {
   const npcCand = reach.filter(([x, y]) => !taken.has(x + ',' + y) && !path[y][x] &&
     gates.every(g => Math.abs(g.x - x) + Math.abs(g.y - y) >= 3) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) > 2);
   for (let i = npcCand.length - 1; i > 0; i--) { const j = Math.floor(nr() * (i + 1)); [npcCand[i], npcCand[j]] = [npcCand[j], npcCand[i]]; }
-  for (const nid of NPC_ORDER.filter(n => NPCS[n].region === id && !NPCS[n].pet)) {
+  for (const nid of NPC_ORDER.filter(n => (NPCS[n].region === id || (NPCS[n].alsoIn || []).includes(id)) && !NPCS[n].pet)) {
     const nz = NPCS[nid].zone ? zones.findIndex(z => z.id === NPCS[nid].zone) : -1;
     const inZ = c => nz < 0 || zoneOf[c[1]][c[0]] === nz;
     const spaced = c => npcs.every(n => Math.abs(n.x - c[0]) + Math.abs(n.y - c[1]) >= 4);
@@ -242,6 +242,7 @@ const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Arr
 addEventListener('keydown', e => {
   if (concert) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) { if (!e.repeat) concertWave(); } else if (e.code === 'Escape' && concert.phase !== 'end') { concert.phase = 'end'; leaveConcert(); } e.preventDefault(); return; }
   if (narrationOpen()) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) closeNarration(); e.preventDefault(); return; }
+  if (monteOpen()) { if (e.code === 'Escape') closeMonte(); else if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) montePick(+e.code.slice(-1) - 1); e.preventDefault(); return; }
   if (shopOpen()) { if (e.code === 'Escape') closeShop(); e.preventDefault(); return; }
   if (!$('timeslip').classList.contains('hidden')) { if (e.code === 'Escape' || e.code === 'KeyT') closeSlip(); e.preventDefault(); return; }
   if (dialogOpen()) {
@@ -302,7 +303,7 @@ function updateHud() {
 function renderPanel() {
   $('friend-list').innerHTML = NPC_ORDER.map(id => {
     const n = NPCS[id], met = save.met[id], pts = save.affection[id] || 0, lv = affectionLevel(pts);
-    return `<li><img src="assets/characters/${id}.png" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'} <small>${REGIONS[n.region].icon}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX + (save.likesKnown[id] ? ' · 좋아하는 과일 ' + FRUITS[save.likesKnown[id]].icon : '') : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
+    return `<li><img src="assets/characters/${id}.png" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'} <small>${REGIONS[n.region].icon}${(n.alsoIn || []).map(r => REGIONS[r].icon).join('')}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX + (save.likesKnown[id] ? ' · 좋아하는 과일 ' + FRUITS[save.likesKnown[id]].icon : '') : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
   }).join('');
   $('region-list').innerHTML = REGION_ORDER.map(id => {
     const d = REGIONS[id], open = isOpen(id);
@@ -396,7 +397,7 @@ function update(dt) {
   }
   if (concert) { updateConcert(dt); return; }
   updateParticles(dt);
-  if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden') || !$('timeslip').classList.contains('hidden')) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
+  if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden') || !$('timeslip').classList.contains('hidden') || monteOpen()) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
   advanceTime(dt); updatePet(dt);
   let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
   if (dx || dy) {
@@ -846,6 +847,7 @@ function menu(first) {
     { label: '💬 이야기하기', fn: () => topic() },
     { label: '🎁 선물하기', fn: () => giftMenu() },
   ];
+  if (id === 'nakhwa') choices.push({ label: '🃏 쓰리 카드 몬테', fn: () => say(id, n.name, n.monte.ask, [{ label: '좋아요!', fn: () => openMonte() }, { label: '다음에', fn: () => menu(false), cls: 'next' }]) });
   if (id === 'lisa') choices.push({ label: '🔧 리사의 작업대', fn: () => workbench() });
   if (n.pet) return say('ruri', '루리', '콩콩이와 뭘 할까?', [...choices.slice(0, 2), { label: '👋 다음에 또!', fn: () => say(id, n.name, n.ok, null, closeDialog) }]);
 
@@ -986,6 +988,55 @@ function levelUp(id, lv, done) {
   const lines = ev.lines(n.name), step = k => k >= lines.length ? done() : say(id, n.name, lines[k], null, () => step(k + 1));
   step(0);
 }
+
+// ---------- 낙화의 쓰리 카드 몬테 ----------
+let monte = null;
+const monteOpen = () => !$('monte').classList.contains('hidden');
+const monteLeft = () => { const m = save.monte; return m && m.d === today() ? Math.max(0, MONTE_DAILY_REWARDS - m.n) : MONTE_DAILY_REWARDS; };
+function monteSay(t) { $('monte-say').textContent = t; }
+function monteLayout() { monte.pos.forEach((slot, i) => { monte.els[i].style.left = `${4 + slot * 32}%`; }); }
+function monteToday() { $('monte-today').textContent = `오늘 받을 수 있는 별 코인: ${monteLeft()}/${MONTE_DAILY_REWARDS}번 남음 (게임은 계속 할 수 있어요)`; }
+function openMonte() {
+  const box = $('monte-cards'); box.innerHTML = '';
+  monte = { pos: [0, 1, 2], win: 0, phase: 'ready', timers: [], streak: monte ? monte.streak : 0, els: [] };
+  for (let i = 0; i < 3; i++) {
+    const d = document.createElement('div'); d.className = 'mcard'; d.innerHTML = '<div class="mback">🃏</div><div class="mfront"></div>';
+    d.onclick = () => montePick(monte.pos[i]); box.appendChild(d); monte.els.push(d);
+  }
+  monteLayout(); monteToday(); monteSay('「시작」을 누르면 별 카드를 보여 드리고 섞을게요.');
+  $('monte-go').disabled = false; $('monte-go').textContent = '카드 섞기 시작'; $('monte').classList.remove('hidden');
+}
+function closeMonte() {
+  if (monte) monte.timers.forEach(clearTimeout); monte = null; $('monte').classList.add('hidden');
+  if (dlg) menu(false);
+}
+function monteStart() {
+  const m = monte; if (!m || (m.phase !== 'ready' && m.phase !== 'result')) return;
+  m.els.forEach(e => e.classList.remove('up', 'win')); m.pos = [0, 1, 2]; monteLayout();
+  m.win = Math.floor(Math.random() * 3); m.els.forEach((e, i) => { e.querySelector('.mfront').textContent = i === m.win ? '⭐' : '💨'; });
+  m.phase = 'show'; $('monte-go').disabled = true; monteSay('별 카드를 잘 보세요…');
+  const at = (ms, fn) => m.timers.push(setTimeout(fn, ms));
+  at(300, () => m.els[m.win].classList.add('up'));
+  at(1700, () => { m.els[m.win].classList.remove('up'); monteSay('섞습니다!'); });
+  const swaps = 8 + Math.min(m.streak, 6), step = Math.max(230, 440 - m.streak * 28);
+  for (let k = 0; k < swaps; k++) at(2300 + k * step, () => {
+    const a = Math.floor(Math.random() * 3); let b = Math.floor(Math.random() * 3); if (b === a) b = (a + 1) % 3;
+    const ia = m.pos.indexOf(a), ib = m.pos.indexOf(b); m.pos[ia] = b; m.pos[ib] = a; monteLayout(); sfx(500 + k * 20, .05, 'triangle');
+  });
+  at(2300 + swaps * step + 300, () => { m.phase = 'pick'; monteSay('별 카드는 어디에 있을까요? 카드를 골라 주세요. (1·2·3 키도 돼요)'); });
+}
+function montePick(slot) {
+  const m = monte; if (!m || m.phase !== 'pick') return;
+  const i = m.pos.indexOf(slot), n = NPCS.nakhwa.monte, ok = i === m.win; m.phase = 'result';
+  m.els.forEach((e, k) => e.classList.add('up')); m.els[m.win].classList.add('win');
+  if (ok) {
+    m.streak++; let d = save.monte; if (!d || d.d !== today()) d = { d: today(), n: 0 };
+    if (d.n < MONTE_DAILY_REWARDS) { d.n++; save.coins += MONTE_REWARD; save.monte = d; persist(); updateHud(); sfx(1100, .2, 'triangle'); monteSay(`${n.win} 별 코인 +${MONTE_REWARD}! 🪙`); }
+    else { save.monte = d; persist(); sfx(900, .15, 'triangle'); monteSay(n.winLimit); }
+  } else { m.streak = 0; sfx(260, .25, 'sawtooth'); monteSay(n.lose); }
+  monteToday(); $('monte-go').disabled = false; $('monte-go').textContent = '한 번 더!';
+}
+$('monte-go').onclick = monteStart; $('monte-close').onclick = closeMonte;
 
 // ---------- 팡파레 콘서트 ----------
 let concert = null;          // { phase: 'wait'|'show', t, swing, combo, best, good, waves, pops, sparks }
@@ -1140,5 +1191,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();

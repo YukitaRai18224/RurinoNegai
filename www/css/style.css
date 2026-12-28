@@ -100,3 +100,17 @@ canvas { display: block; width: 100vw; height: 100vh; }
 #timeslip button.close { background: #bbb; width: 100%; }
 
 body.concerting #hud, body.concerting #interact-hint, body.concerting #banner { display: none; }
+
+#monte { position: fixed; inset: 0; background: rgba(8,6,24,.7); display: flex; align-items: center; justify-content: center; z-index: 8; }
+#monte .card { background: #2a1a48; color: #fff; border-radius: 18px; padding: 18px 22px; width: min(560px, 94vw); text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+#monte h2 { margin: 0 0 6px; font-size: 20px; } #monte h2 small { display: block; font-size: 12px; font-weight: 400; color: #cdb8ff; margin-top: 3px; }
+#monte-say { min-height: 42px; margin: 6px 0; color: #ffe9ff; line-height: 1.5; }
+#monte-cards { position: relative; height: 170px; margin: 8px 0 14px; }
+.mcard { position: absolute; top: 8px; width: 28%; height: 150px; transition: left .22s ease; perspective: 600px; cursor: pointer; }
+.mcard > div { position: absolute; inset: 0; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 52px; backface-visibility: hidden; transition: transform .35s; border: 3px solid #fff; }
+.mcard .mback { background: repeating-linear-gradient(45deg, #6a4bd0, #6a4bd0 8px, #8a6af0 8px, #8a6af0 16px); }
+.mcard .mfront { background: #fffaf0; transform: rotateY(180deg); }
+.mcard.up .mback { transform: rotateY(180deg); } .mcard.up .mfront { transform: rotateY(360deg); }
+.mcard.win .mfront { box-shadow: 0 0 18px 4px #ffe36b; }
+.mbtns { display: flex; gap: 10px; justify-content: center; }
+#monte button { border: 0; border-radius: 10px; padding: 9px 16px; background: #8e8ee6; color: #fff; font-weight: 700; cursor: pointer; } #monte button:disabled { opacity: .45; cursor: default; } #monte #monte-close { background: #777; }
