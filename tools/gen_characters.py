@@ -172,14 +172,14 @@ def build(cid):
         face(p, skin, eye); bangs(p, hair)
         p.poly([(420, 190), (604, 190), (512, -20)], '#ff6a8a'); p.d.line([(455, 130), (570, 130)], fill=rgb('#ffffff'), width=20); circle(p, (512, -10), 36, '#ffffff')
         p.d.line([(840, 700), (880, 400)], fill=OL, width=6); circle(p, (890, 330), 78, '#ff6a8a')
-    elif cid == 'nakhwa':
-        hair, eye, outfit = '#ffc2d9', '#d6607a', '#ff9ec0'
-        back_hair(p, hair, 'long'); body(p, outfit, skin); p.rr([380, 780, 644, 840], 12, '#c0406a', 10)
+    elif cid == 'nakhwa':   # 마술사 · 연갈색 머리의 남성
+        hair, eye, outfit = '#c9a574', '#c8862a', '#2b2d5a'
+        back_hair(p, hair, 'short'); body(p, outfit, skin)
+        p.poly([(440, 700), (584, 700), (512, 800)], '#ffffff'); p.poly([(512, 740), (452, 706), (452, 774)], '#d63a4a'); p.poly([(512, 740), (572, 706), (572, 774)], '#d63a4a'); circle(p, (512, 740), 20, '#a82a3a', 0)
         face(p, skin, eye); bangs(p, hair)
-        for a in range(5):
-            x, y = 735 + 52 * math.cos(a * 1.2566), 215 + 52 * math.sin(a * 1.2566); circle(p, (x, y), 36, '#ffffff')
-        circle(p, (735, 215), 28, '#ffd23a', 8)
-        for x, y in ((150, 600), (880, 700), (240, 820)): p.ell([x, y, x + 34, y + 20], '#ffd0e0', 8)
+        p.ell([300, 120, 724, 200], '#26263a', 10); p.rr([372, -10, 652, 160], 26, '#26263a', 10); p.rr([372, 105, 652, 150], 6, '#d63a4a', 0)   # 모자
+        for x, y in ((150, 600), (880, 700), (240, 820)): p.ell([x, y, x + 34, y + 20], '#ffd0e0', 8)                                     # 소매에서 떨어진 꽃잎
+        p.d.line([(820, 800), (900, 540)], fill=OL, width=22); p.d.line([(820, 800), (900, 540)], fill=rgb('#f4f4f8'), width=10); circle(p, (903, 530), 16, '#ffd23a', 6)   # 마술봉
     return p.im
 
 SCALE = {'yami': 0.9}

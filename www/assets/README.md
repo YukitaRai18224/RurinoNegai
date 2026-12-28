@@ -11,7 +11,7 @@
 | mimi.png | 미미 | 놀이공원이 있는 마을 |
 | blue / purple .png | 블루 / 퍼플 | 축제가 열리는 마을 |
 | oz / serene .png | 오즈 / 세레네 | 유령이 사는 마을 |
-| bada / nakhwa .png | 바다 / 낙화 | 하늘의 성 |
+| bada / nakhwa .png | 바다 / 낙화(연갈색 머리의 남성 마술사, 유령이 사는 마을에도 등장) | 하늘의 성 |
 
 임시 이미지를 다시 만들려면: `python3 tools/gen_characters.py` (Pillow 필요)
 
