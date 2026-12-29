@@ -41,3 +41,14 @@ const CANDY_ORDER = Object.keys(CANDIES);
 
 // ---------- 낙화의 쓰리 카드 몬테 ----------
 const MONTE_REWARD = 5, MONTE_DAILY_REWARDS = 2;   // 정답 보상(별 코인)과 게임 속 하루 보상 횟수 (게임 자체는 무제한)
+
+// ---------- 길거리 꽃 채집 / 바위에 앉기 ----------
+// 꽃은 계절마다 종류가 달라지고(채집 시점의 계절), 팔거나(상점) 선물할 수 있어요. 한 번 딴 자리는 게임 시간으로 다시 자랍니다.
+const FLOWERS = { spring: { name: '벚꽃', icon: '🌸' }, summer: { name: '해바라기', icon: '🌻' }, autumn: { name: '들국화', icon: '🌼' }, winter: { name: '눈꽃', icon: '💮' } };
+const FLOWER_ORDER = ['spring', 'summer', 'autumn', 'winter'];
+const FLOWER_ITEMS = {};                       // 인벤토리 키 'flower_<계절>'
+for (const s of FLOWER_ORDER) { FLOWER_ITEMS['flower_' + s] = { name: FLOWERS[s].name, icon: FLOWERS[s].icon }; SELL_PRICE['flower_' + s] = 6; }
+const FLOWER_SPOTS = { rain: 28 }, FLOWER_SPOTS_DEFAULT = 12;   // 지역별 꽃 자리 수
+const FLOWER_REGROW_SEC = 240, FLOWER_GIFT = 5;                  // 다시 자라는 시간(현실 초 기준), NPC 선물 호감도 (콩콩이는 PET_FRUIT_GAIN)
+const ROCK_SPOTS = { rain: 10 }, ROCK_SPOTS_DEFAULT = 4;         // 앉을 수 있는 바위(기본 지형의 🪨 바위 외에 추가되는 수)
+const SIT_TIME_MUL = 4;                                          // 바위에 앉아 쉬는 동안 시간이 흐르는 속도 (추가 배수)

@@ -168,6 +168,20 @@ function buildRegion(id) {
     }
   });
 
+  // 길거리 꽃 + 추가 바위(앉는 자리): 별/NPC/과일과 다른 난수. 걸을 수 있는 곳(도달 가능 타일)에만, 지나다니는 길을 막지 않도록 둘 다 장애물 아님
+  const flr = mulberry32(hashStr(id + 'flower')), flowers = [], rocks = [];
+  const xCand = reach.filter(([x, y]) => !taken.has(x + ',' + y) && gates.every(g => Math.abs(g.x - x) + Math.abs(g.y - y) >= 3) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) > 1);
+  for (let i = xCand.length - 1; i > 0; i--) { const j = Math.floor(flr() * (i + 1)); [xCand[i], xCand[j]] = [xCand[j], xCand[i]]; }
+  const fT = FLOWER_SPOTS[id] || FLOWER_SPOTS_DEFAULT, rT = ROCK_SPOTS[id] || ROCK_SPOTS_DEFAULT;
+  for (const c of xCand) {
+    const k = c[0] + ',' + c[1]; if (taken.has(k)) continue;
+    if (flowers.length < fT && flowers.every(f => Math.abs(f.x - c[0]) + Math.abs(f.y - c[1]) >= 3)) { flowers.push({ x: c[0], y: c[1] }); taken.add(k); }
+    else if (rocks.length < rT && rocks.every(f => Math.abs(f.x - c[0]) + Math.abs(f.y - c[1]) >= 6)) { rocks.push({ x: c[0], y: c[1] }); taken.add(k); }
+    if (flowers.length >= fT && rocks.length >= rT) break;
+  }
+  const seats = rocks.map(r => ({ x: r.x, y: r.y }));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (deco[y][x] === '🪨') seats.push({ x, y });   // 지형의 바위도 앉을 수 있음
+
   // 바닥 색 / 잔무늬 (그릴 때 보이는 타일만 그림)
   const gr = mulberry32(hashStr(id + 'g'));
   const gcol = Array.from({ length: h }, () => Array(w).fill(null)), speck = Array.from({ length: h }, () => Array(w).fill(null));
@@ -177,7 +191,7 @@ function buildRegion(id) {
     gcol[y][x] = isWater(x, y) ? ['#4f93c6', '#4a8cc0'][(x + y) % 2] : path[y][x] ? z.path : z.ground[(x + y) % 2];
     if (!path[y][x] && gr() < 0.12) speck[y][x] = [gr() * 30, gr() * 30];
   }
-  return (mapCache[id] = { def, w, h, solid, deco, gcol, speck, zoneOf, zones, stars, gates, npcs, fruits, spawn });
+  return (mapCache[id] = { def, w, h, solid, deco, gcol, speck, zoneOf, zones, stars, gates, npcs, fruits, flowers, rocks, seats, spawn });
 }
 
 // 이모지 스프라이트 캐시 (매 프레임 fillText 하지 않도록)
@@ -399,6 +413,7 @@ function update(dt) {
   updateParticles(dt);
   if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden') || !$('timeslip').classList.contains('hidden') || monteOpen()) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
   advanceTime(dt); updatePet(dt);
+  if (sit) { advanceTime(dt * SIT_TIME_MUL); if (keys.up || keys.down || keys.left || keys.right) standUp(); else { updateNearNpc(); return; } }
   let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
   if (dx || dy) {
     const l = Math.hypot(dx, dy); dx /= l; dy /= l; player.face = [dx, dy]; player.walk += dt * 10;
@@ -563,6 +578,8 @@ function render() {
 
   const actors = map.npcs.map(n => ({ y: (n.y + 0.5) * TILE + 14, draw: () => drawNpc(n) }));
   map.fruits.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 14, draw: () => drawFruitSpot(f, i) }));
+  map.flowers.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 8, draw: () => drawFlowerSpot(f, i) }));
+  map.rocks.forEach(r => actors.push({ y: (r.y + 0.5) * TILE - 4, draw: () => drawRock(r) }));
   actors.push({ y: player.y + 14, draw: drawPlayer });
   if (pet.reg === region) actors.push({ y: pet.y + 14, draw: drawPet });
   actors.sort((a, b) => a.y - b.y).forEach(a => a.draw());
@@ -616,6 +633,12 @@ let facingLeft = false;
 function drawPlayer() {
   const moving = keys.up || keys.down || keys.left || keys.right;
   if (player.face[0] < -0.1) facingLeft = true; else if (player.face[0] > 0.1) facingLeft = false;
+  if (sit) {
+    const fy = player.y + 14; ctx.save(); ctx.translate(0, fy); ctx.scale(1, .86); ctx.translate(0, -fy);
+    drawChar('ruri', player.x, fy, facingLeft, Math.sin(time * 1.5) * 1.2, '루리', '#4f7bd9'); ctx.restore();
+    ctx.font = `${TILE * .4}px serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#000';
+    ctx.globalAlpha = .5 + .5 * Math.sin(time * 2); ctx.fillText('♪', player.x + 26 + Math.sin(time) * 4, player.y - SPRITE * .7 - (time * 14 % 18)); ctx.globalAlpha = 1; return;
+  }
   drawChar('ruri', player.x, player.y + 14, facingLeft, moving ? Math.abs(Math.sin(player.walk)) * 3 : 0, '루리', '#4f7bd9');
 }
 function drawNpc(n) {
@@ -647,13 +670,22 @@ function updateNearNpc() {
     const d = Math.hypot((f.x + 0.5) * TILE - player.x, (f.y + 0.5) * TILE - player.y);
     if (d < fd) { fd = d; bf = { f, i }; }
   });
-  nearPet = false;
+  nearPet = false; nearFlower = null; nearRock = null;
+  if (sit) { nearNpc = null; nearFruit = null; $('interact-hint').textContent = '🪨 Space / E / 이동 : 일어나기'; $('interact-hint').classList.remove('hidden'); $('btn-act').classList.add('near'); return; }
   nearFruit = bf && (!best || fd < bd) ? bf : null;     // NPC와 나무가 둘 다 가까우면 더 가까운 쪽
   if (nearFruit) nearNpc = null;
-  if (!nearNpc && !nearFruit && pet.reg === region && Math.hypot(pet.x - player.x, pet.y - player.y) < TILE * 1.4) nearPet = true;
-  const h = $('interact-hint'), target = nearNpc || nearFruit || nearPet;
+  if (!nearNpc && !nearFruit) {
+    let bd2 = TILE * 1.1 * mul, rd = TILE * 1.4 * mul;
+    map.flowers.forEach((f, i) => { const d = Math.hypot((f.x + 0.5) * TILE - player.x, (f.y + 0.5) * TILE - player.y); if (d < bd2) { bd2 = d; nearFlower = { f, i }; } });
+    for (const s of map.seats) { const d = Math.hypot((s.x + 0.5) * TILE - player.x, (s.y + 0.5) * TILE - player.y); if (d < rd) { rd = d; nearRock = s; } }
+    if (nearFlower && nearRock) { if (bd2 <= rd) nearRock = null; else nearFlower = null; }   // 더 가까운 쪽
+  }
+  if (!nearNpc && !nearFruit && !nearFlower && !nearRock && pet.reg === region && Math.hypot(pet.x - player.x, pet.y - player.y) < TILE * 1.4) nearPet = true;
+  const h = $('interact-hint'), target = nearNpc || nearFruit || nearFlower || nearRock || nearPet;
   h.classList.toggle('hidden', !target);
   if (nearNpc) h.textContent = `💬 Space / E : ${NPCS[nearNpc.id].name}와(과) 대화`;
+  else if (nearFlower) { const ic = FLOWERS[SEASONS[cal.season].id].icon; h.textContent = flowerReady(nearFlower.i) ? `${ic} Space / E : 꽃 채집` : '🌱 꽃이 다시 자라는 중'; }
+  else if (nearRock) h.textContent = '🪨 Space / E : 바위에 앉기';
   else if (nearPet) h.textContent = '🐾 Space / E : 콩콩이와 놀기';
   else if (nearFruit) { const fr = FRUITS[nearFruit.f.fruit]; h.textContent = fruitReady(nearFruit.i) ? `${fr.icon} Space / E : ${fr.name} 채집` : `🌱 ${fr.name} 나무 (열매가 다시 자라는 중)`; }
   $('btn-act').classList.toggle('near', !!target);
@@ -661,11 +693,42 @@ function updateNearNpc() {
 canvas.addEventListener('pointerdown', () => { if (concert) concertWave(); });
 function tryInteract() {
   if (paused || narrationOpen() || dialogOpen()) return;
-  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i); else if (nearPet) startTalk('kongkong');
+  if (sit) return standUp();
+  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i); else if (nearFlower) gatherFlower(nearFlower.i); else if (nearRock) sitRock(nearRock); else if (nearPet) startTalk('kongkong');
+}
+
+// ---------- 길거리 꽃 채집 / 바위에 앉기 ----------
+const flowerKey = i => `${region}:f${i}`;
+const flowerReady = i => fruitRdy(flowerKey(i)) <= save.gt;
+function gatherFlower(i) {
+  const s = SEASONS[cal.season].id, k = 'flower_' + s, fl = FLOWERS[s];
+  if (!flowerReady(i)) return toast('🌱 꽃이 다시 자라는 중이에요');
+  if (count(k) >= FRUIT_MAX) return toast(`${fl.icon} ${fl.name}을(를) 더 들 수 없어요 (최대 ${FRUIT_MAX}개)`);
+  const got = Math.min(1 + (Math.random() < 0.3 ? 1 : 0), FRUIT_MAX - count(k));
+  save.inventory[k] = count(k) + got; save.fruitReady[flowerKey(i)] = save.gt + FLOWER_REGROW_SEC * GAME_MIN_PER_REAL_SEC;
+  persist(); updateHud(); updateNearNpc(); sfx(980, .1, 'triangle'); toast(`${fl.icon} ${fl.name} +${got}`);
+}
+function sitRock(s) {
+  sit = { s, back: [player.x, player.y] }; player.x = (s.x + 0.5) * TILE; player.y = (s.y + 0.5) * TILE - 12;
+  for (const k in keys) keys[k] = false; toast('🪨 바위에 앉았어요. 쉬는 동안 시간이 빨리 흘러요 (이동하거나 Space로 일어나기)'); sfx(420, .12, 'sine'); updateNearNpc();
+}
+function standUp() { if (!sit) return; player.x = sit.back[0]; player.y = sit.back[1]; sit = null; updateNearNpc(); }
+function drawFlowerSpot(f, i) {
+  const x = (f.x + 0.5) * TILE, y = (f.y + 0.5) * TILE + 8, ready = flowerReady(i);
+  if (!ready) { ctx.globalAlpha = .7; ctx.drawImage(emojiSprite('🌱'), x - TILE * .22, y - TILE * .4, TILE * .44, TILE * .44); ctx.globalAlpha = 1; return; }
+  const ic = FLOWERS[SEASONS[cal.season].id].icon, sw = Math.sin(time * 2 + f.x * 1.7) * .08;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(sw); ctx.drawImage(emojiSprite(ic), -TILE * .3, -TILE * .6, TILE * .6, TILE * .6); ctx.restore();
+  if (nearFlower && nearFlower.i === i && !dialogOpen()) { ctx.font = `${TILE * .4}px serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#000'; ctx.fillText('✋', x, y - TILE * .75 + Math.sin(time * 5) * 3); }
+}
+function drawRock(r) {
+  const x = (r.x + 0.5) * TILE, y = (r.y + 0.5) * TILE + 6;
+  ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(x, y + 4, 20, 6, 0, 0, 7); ctx.fill();
+  ctx.drawImage(emojiSprite('🪨'), x - TILE * .5, y - TILE * .8, TILE, TILE);
+  if (nearRock && nearRock.x === r.x && nearRock.y === r.y && !sit && !dialogOpen()) { ctx.font = `${TILE * .4}px serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#000'; ctx.fillText('💺', x, y - TILE * 1.0 + Math.sin(time * 5) * 3); }
 }
 
 // ---------- 과일 채집 / 가방 / 버프 ----------
-let nearFruit = null, nearPet = false;
+let nearFruit = null, nearPet = false, nearFlower = null, nearRock = null, sit = null;
 const pet = { x: 0, y: 0, reg: null, flip: false, moving: false };
 function updatePet(dt) {
   if (pet.reg !== region) { pet.reg = region; pet.x = player.x; pet.y = player.y + 20; }
@@ -709,6 +772,7 @@ function eatFruit(f) {
 function renderInv() {
   $('hud-fruit').textContent = FRUIT_ORDER.map(f => `${FRUITS[f].icon}${count(f)}`).join(' ');
   $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('') +
+    FLOWER_ORDER.filter(s => count('flower_' + s) > 0).map(s => `<li><span class="ic">${FLOWERS[s].icon}</span><span class="nm">${FLOWERS[s].name} × ${count('flower_' + s)}<small>길에서 딴 꽃 · 선물하거나 팔 수 있어요</small></span><button disabled>선물/판매</button></li>`).join('') +
     CANDY_ORDER.filter(k => k === 'candy' || count(k) > 0).map(k => `<li><span class="ic">${CANDIES[k].icon}</span><span class="nm">${CANDIES[k].name} × ${count(k)}<small>${CANDIES[k].desc}</small></span><button disabled>선물용</button></li>`).join('') +
     ITEM_ORDER.map(k => `<li><span class="ic">${ITEMS[k].icon}</span><span class="nm">${ITEMS[k].name} × ${count(k)}<small>${ITEMS[k].desc}</small></span><button data-use="${k}" ${count(k) ? '' : 'disabled'}>사용</button></li>`).join('') + wardrobeHtml();
 }
@@ -885,7 +949,8 @@ function closeShop() {
 }
 function renderShop() {
   $('shop-coins').textContent = save.coins; renderShopOutfits();
-  $('shop-sell').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`).join('');
+  const sellRow = (f, ic, nm) => `<li><span class="ic">${ic}</span><span class="nm">${nm} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`;
+  $('shop-sell').innerHTML = Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => sellRow(k, FLOWER_ITEMS[k].icon, FLOWER_ITEMS[k].name)).join('') + FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`).join('');
   const buyRow = (k, icon, name, desc, price, full) => `<li><span class="ic">${icon}</span><span class="nm">${name} (보유 ${count(k)})<small>${desc}</small></span><button data-buy="${k}" ${save.coins < price || full ? 'disabled' : ''}>🪙 ${price}</button></li>`;
   $('shop-buy').innerHTML = FRUIT_ORDER.map(f => buyRow(f, FRUITS[f].icon, FRUITS[f].name, '먹거나 선물할 수 있어요', BUY_PRICE[f], count(f) >= FRUIT_MAX)).join('') +
     ITEM_ORDER.map(k => buyRow(k, ITEMS[k].icon, ITEMS[k].name, ITEMS[k].desc, ITEMS[k].price, count(k) >= FRUIT_MAX)).join('') +
@@ -921,7 +986,7 @@ $('shop-close').onclick = closeShop;
 function giftLeft(id) { const g = save.gifts[id]; return !g || g.d !== today() ? GIFT_DAILY_LIMIT : Math.max(0, GIFT_DAILY_LIMIT - g.n); }
 function giftMenu() {
   const id = dlg.npcId, n = NPCS[id], isPet = !!n.pet;
-  const snacks = [...FRUIT_ORDER.filter(f => count(f) > 0).map(f => [f, `${FRUITS[f].icon} ${FRUITS[f].name}`]), ...CANDY_ORDER.filter(k => count(k) > 0).map(k => [k, `${CANDIES[k].icon} ${CANDIES[k].name}`])];
+  const snacks = [...FRUIT_ORDER.filter(f => count(f) > 0).map(f => [f, `${FRUITS[f].icon} ${FRUITS[f].name}`]), ...CANDY_ORDER.filter(k => count(k) > 0).map(k => [k, `${CANDIES[k].icon} ${CANDIES[k].name}`]), ...Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => [k, `${FLOWER_ITEMS[k].icon} ${FLOWER_ITEMS[k].name}`])];
   if (!snacks.length) return say('ruri', '루리', isPet ? '(콩콩이에게 줄 간식이 없네… 과일을 따거나 솜사탕을 사 와야겠다!)' : '(선물할 게 없네… 과일을 따거나 촌장 상점에서 솜사탕을 사 와야겠다!)', null, () => menu(false));
   say('ruri', '루리', isPet ? '콩콩이에게 뭘 줄까?' : '어떤 걸 선물할까?', [
     ...snacks.map(([k, label]) => ({ label: `${label} (${count(k)})`, fn: () => giveFruit(k) })),
@@ -930,16 +995,16 @@ function giftMenu() {
 }
 // 과일·솜사탕 선물 (NPC: 과일 GIFT_LOVE/OK, 솜사탕 CANDY_LOVE/OK · 콩콩이: 과일 PET_FRUIT_GAIN, 솜사탕은 맛 무관 PET_CANDY_GAIN)
 function giveFruit(k) {
-  const id = dlg.npcId, n = NPCS[id], cd = CANDIES[k], it = cd || FRUITS[k], fav = cd ? cd.flavor : k;
+  const id = dlg.npcId, n = NPCS[id], cd = CANDIES[k], fl = FLOWER_ITEMS[k], it = cd || fl || FRUITS[k], fav = cd ? cd.flavor : fl ? null : k;
   if (giftLeft(id) <= 0)      // 한도 초과: 간식은 소모하지 않음
     return say(id, n.name, n.pet ? '콩… (배가 불러서 더 못 먹겠다는 듯 고개를 젓는다)' : `${it.icon} 마음은 정말 고마워. 그런데 오늘은 이미 충분히 받았어. 아껴 뒀다가 내일 줘!`, null, () => menu(false));
   save.inventory[k] = count(k) - 1;
   const g = save.gifts[id]; save.gifts[id] = g && g.d === today() ? { d: g.d, n: g.n + 1 } : { d: today(), n: 1 };
   const loved = !n.pet && !!fav && FAVORITE_FRUIT[id] === fav;
-  const gain = n.pet ? (cd ? PET_CANDY_GAIN : PET_FRUIT_GAIN) : cd ? (loved ? CANDY_LOVE : CANDY_OK) : (loved ? GIFT_LOVE : GIFT_OK);
+  const gain = n.pet ? (cd ? PET_CANDY_GAIN : PET_FRUIT_GAIN) : fl ? FLOWER_GIFT : cd ? (loved ? CANDY_LOVE : CANDY_OK) : (loved ? GIFT_LOVE : GIFT_OK);
   if (loved) save.likesKnown[id] = fav;
   const lv = addAffection(id, gain); gainText(gain); sfx(loved || n.pet ? 1000 : 700, .2, 'triangle');
-  const pre = n.pet ? `${it.icon} 냠냠…!\n` : loved ? `${it.icon} 어, 이거 내가 제일 좋아하는 ${cd ? '과일 맛 솜사탕' : '과일'}이야!\n` : `${it.icon} ${it.name}, 고마워!\n`;
+  const pre = n.pet ? `${it.icon} 냠냠…!\n` : loved ? `${it.icon} 어, 이거 내가 제일 좋아하는 ${cd ? '과일 맛 솜사탕' : '과일'}이야!\n` : fl ? `${it.icon} 어머, 예쁜 ${it.name}이네! 고마워!\n` : `${it.icon} ${it.name}, 고마워!\n`;
   say(id, n.name, pre + (loved || n.pet ? n.love : n.ok), null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
 }
 function petPat() {
@@ -1191,5 +1256,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();
