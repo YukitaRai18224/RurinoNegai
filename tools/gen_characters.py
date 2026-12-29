@@ -153,13 +153,18 @@ def build(cid):
         back_hair(p, hair, 'short'); body(p, outfit, skin); face(p, skin, eye); bangs(p, hair)
         p.poly([(250, 230), (780, 230), (640, 40), (560, -10), (470, 60)], '#3a2a5a')
         p.ell([130, 180, 894, 300], '#3a2a5a'); p.rr([330, 200, 690, 250], 10, '#ff9a3c', 10)
+        p.ell([470, 195, 554, 255], '#ffffff', 8); circle(p, (512, 225), 14, '#6a3ac0', 0)   # 모자의 눈 문양(신비)
+        for c, r in (((170, 560), 16), ((860, 520), 12), ((130, 360), 10)): circle(p, c, r, '#c9a6ff', 8)   # 떠다니는 기운
     elif cid == 'serene':
         hair, eye, outfit = '#dcd2ff', '#7ad0ff', '#f4f0ff'; skin = '#e4f4ff'
         back_hair(p, hair, 'long')
         p.poly([(380, 760), (644, 760), (690, 940), (620, 900), (560, 960), (512, 900), (460, 960), (400, 900), (334, 940)], '#f4f0ff')
         p.ell([300, 730, 400, 830], skin); p.ell([624, 730, 724, 830], skin)
         face(p, skin, eye); bangs(p, hair)
-        for c, r in (((170, 560), 22), ((860, 480), 18), ((120, 340), 14)): circle(p, c, r, '#bfe9ff', 8)
+        p.d.pieslice([180, 140, 340, 300], 70, 290, fill=rgb('#ffe58a'), outline=OL, width=10); p.d.pieslice([214, 150, 350, 290], 70, 290, fill=rgb(hair))   # 머리 장식: 초승달
+        pts = [(840, 210), (900, 330), (800, 420)]   # 별자리
+        p.d.line(pts, fill=rgb('#7aa8ff'), width=8)
+        for c, r in zip(pts + [(780, 260)], (20, 16, 18, 12)): circle(p, c, r, '#ffe58a', 8)
     elif cid == 'bada':
         hair, eye, outfit = '#2ec4b6', '#1a8fd6', '#ffffff'
         back_hair(p, hair, 'short'); body(p, outfit, skin); p.poly([(420, 700), (604, 700), (512, 810)], '#2a4a8a')
