@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, told: {}, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -992,6 +992,7 @@ function menu(first) {
     { label: '🍥 간식 주기', fn: () => giftMenu() },
   ] : [
     { label: '💬 이야기하기', fn: () => topic() },
+    { label: '📖 내 이야기 들려주기', fn: () => storyMenu() },
     { label: '🎁 선물하기', fn: () => giftMenu() },
   ];
   if (id === 'nakhwa') choices.push({ label: '🃏 쓰리 카드 몬테', fn: () => say(id, n.name, n.monte.ask, [{ label: '좋아요!', fn: () => openMonte() }, { label: '다음에', fn: () => menu(false), cls: 'next' }]) });
@@ -1120,12 +1121,28 @@ function topic() {
   say('ruri', '루리', t.ask, t.choices.map(c => ({ label: c.text, fn: () => react(t, c) })));
 }
 function react(t, c) {
+  if (t.id === 'story') return tellStory(c.tag);
   const id = dlg.npcId, n = NPCS[id], loved = n.likes[t.id] === c.tag;
   let gain = 0, lv = 0;
   if (dailyLeft(id) > 0) { gain = loved ? GAIN_LOVE : GAIN_OK; useDaily(id); lv = addAffection(id, gain); }
   gainText(gain); sfx(loved ? 880 : 660, .15, 'triangle');
   const tail = gain ? '' : '\n(오늘은 호감도가 더 오르지 않아요. 내일 또 와 주세요!)';
   say(id, n.name, (loved ? n.love : n.ok) + tail, null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
+}
+function storyMenu() { const t = TOPICS.find(x => x.id === 'story'); gainText(0); say('ruri', '루리', '나에 대한 이야기, 들려줄까? 어떤 이야기가 좋을까?', [...t.choices.map(c => ({ label: c.text, fn: () => tellStory(c.tag) })), { label: '취소', fn: () => menu(false), cls: 'next' }]); }
+// 루리가 자기 이야기를 들려줌: 루리의 일화(2줄) → NPC 고유 반응 (좋아하는 이야기 종류면 호감도 +GAIN_LOVE, 아니면 +GAIN_OK, 하루 한도 공유)
+function tellStory(tag) {
+  const id = dlg.npcId, n = NPCS[id], pool = RURI_STORIES[tag], loved = n.likes.story === tag;
+  const idx = (save.told[tag] || 0) % pool.length; save.told[tag] = (save.told[tag] || 0) + 1;
+  const lines = pool[idx], react = ((STORY_SPECIAL[id] || {})[`${tag}:${idx}`]) || (STORY_REACT[id] || {})[tag] || (loved ? n.love : n.ok);
+  let gain = 0, lv = 0;
+  if (dailyLeft(id) > 0) { gain = loved ? GAIN_LOVE : GAIN_OK; useDaily(id); lv = addAffection(id, gain); }
+  persist(); gainText(0);
+  const tail = gain ? '' : '\n(오늘은 호감도가 더 오르지 않아요. 내일 또 와 주세요!)';
+  say('ruri', '루리', lines[0], null, () => say('ruri', '루리', lines[1], null, () => {
+    gainText(gain); sfx(loved ? 880 : 660, .15, 'triangle');
+    say(id, n.name, react + tail, null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
+  }));
 }
 function levelUp(id, lv, done) {
   const n = NPCS[id]; sfx(1200, .3, 'triangle');
