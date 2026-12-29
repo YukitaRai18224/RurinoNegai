@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, told: {}, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, told: {}, companions: [], gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -35,6 +35,7 @@ for (const id of NPC_ORDER) {   // startAffection 이 있는 NPC는 이미 만�
   const st = NPCS[id].startAffection;
   if (st && save.met[id] && (save.affection[id] || 0) < st) save.affection[id] = st;
 }
+save.companions = (save.companions || []).filter(id => NPCS[id] && !NPCS[id].pet).slice(0, MAX_COMPANIONS);
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} }   // 저장소를 못 쓰는 환경(샌드박스 등)에서도 게임은 계속 진행
 
 function totalStarsOf(sv) { return REGION_ORDER.reduce((n, id) => n + (sv.collected[id] || []).length, 0); }
@@ -191,7 +192,7 @@ function buildRegion(id) {
     gcol[y][x] = isWater(x, y) ? ['#4f93c6', '#4a8cc0'][(x + y) % 2] : path[y][x] ? z.path : z.ground[(x + y) % 2];
     if (!path[y][x] && gr() < 0.12) speck[y][x] = [gr() * 30, gr() * 30];
   }
-  return (mapCache[id] = { def, w, h, solid, deco, gcol, speck, zoneOf, zones, stars, gates, npcs, fruits, flowers, rocks, seats, spawn });
+  return (mapCache[id] = { def, w, h, solid, deco, gcol, speck, zoneOf, zones, stars, gates, npcs: npcs.filter(n => !save.companions.includes(n.id)), npcsAll: npcs, fruits, flowers, rocks, seats, spawn });
 }
 
 // 이모지 스프라이트 캐시 (매 프레임 fillText 하지 않도록)
@@ -317,7 +318,7 @@ function updateHud() {
 function renderPanel() {
   $('friend-list').innerHTML = NPC_ORDER.map(id => {
     const n = NPCS[id], met = save.met[id], pts = save.affection[id] || 0, lv = affectionLevel(pts);
-    return `<li><img src="assets/characters/${id}.png" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'} <small>${REGIONS[n.region].icon}${(n.alsoIn || []).map(r => REGIONS[r].icon).join('')}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX + (save.likesKnown[id] ? ' · 좋아하는 과일 ' + FRUITS[save.likesKnown[id]].icon : '') : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
+    return `<li><img src="assets/characters/${id}.png" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'}${isCompanion(id) ? ' 🤝' : ''} <small>${REGIONS[n.region].icon}${(n.alsoIn || []).map(r => REGIONS[r].icon).join('')}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX + (save.likesKnown[id] ? ' · 좋아하는 과일 ' + FRUITS[save.likesKnown[id]].icon : '') : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
   }).join('');
   $('region-list').innerHTML = REGION_ORDER.map(id => {
     const d = REGIONS[id], open = isOpen(id);
@@ -412,7 +413,7 @@ function update(dt) {
   if (concert) { updateConcert(dt); return; }
   updateParticles(dt);
   if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden') || !$('timeslip').classList.contains('hidden') || monteOpen()) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
-  advanceTime(dt); updatePet(dt);
+  advanceTime(dt); updatePet(dt); updateFollowers(dt); checkPairScenes();
   if (sit) { advanceTime(dt * SIT_TIME_MUL); if (gaze) updateBirds(dt); if (keys.up || keys.down || keys.left || keys.right) standUp(); else { updateNearNpc(); return; } }
   let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
   if (dx || dy) {
@@ -581,6 +582,7 @@ function render() {
   map.fruits.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 14, draw: () => drawFruitSpot(f, i) }));
   map.flowers.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 8, draw: () => drawFlowerSpot(f, i) }));
   map.rocks.forEach(r => actors.push({ y: (r.y + 0.5) * TILE - 4, draw: () => drawRock(r) }));
+  followers.forEach(f => { if (f.reg === region) actors.push({ y: f.y + 14, draw: () => drawFollower(f) }); });
   actors.push({ y: player.y + 14, draw: drawPlayer });
   if (pet.reg === region) actors.push({ y: pet.y + 14, draw: drawPet });
   actors.sort((a, b) => a.y - b.y).forEach(a => a.draw());
@@ -674,7 +676,7 @@ function updateNearNpc() {
   });
   nearPet = false; nearFlower = null; nearRock = null;
   $('btn-sky').classList.toggle('hidden', !sit); $('btn-sky').textContent = gaze ? '👀 그만 보기' : '☁️ 하늘 바라보기';
-  if (sit) { nearNpc = null; nearFruit = null; $('interact-hint').textContent = gaze ? '👀 Space / E : 그만 보기 · 이동 : 일어나기' : '🪨 Space / E / 이동 : 일어나기'; $('interact-hint').classList.remove('hidden'); $('btn-act').classList.add('near'); return; }
+  if (sit) { nearNpc = null; nearFruit = null; nearFollower = null; $('interact-hint').textContent = gaze ? '👀 Space / E : 그만 보기 · 이동 : 일어나기' : '🪨 Space / E / 이동 : 일어나기'; $('interact-hint').classList.remove('hidden'); $('btn-act').classList.add('near'); return; }
   nearFruit = bf && (!best || fd < bd) ? bf : null;     // NPC와 나무가 둘 다 가까우면 더 가까운 쪽
   if (nearFruit) nearNpc = null;
   if (!nearNpc && !nearFruit) {
@@ -683,12 +685,15 @@ function updateNearNpc() {
     for (const s of map.seats) { const d = Math.hypot((s.x + 0.5) * TILE - player.x, (s.y + 0.5) * TILE - player.y); if (d < rd) { rd = d; nearRock = s; } }
     if (nearFlower && nearRock) { if (bd2 <= rd) nearRock = null; else nearFlower = null; }   // 더 가까운 쪽
   }
-  if (!nearNpc && !nearFruit && !nearFlower && !nearRock && pet.reg === region && Math.hypot(pet.x - player.x, pet.y - player.y) < TILE * 1.4) nearPet = true;
-  const h = $('interact-hint'), target = nearNpc || nearFruit || nearFlower || nearRock || nearPet;
+  nearFollower = null;
+  if (!nearNpc && !nearFruit && !nearFlower && !nearRock) { let fd = TILE * 1.4 * mul; for (const f of followers) { const d = Math.hypot(f.x - player.x, f.y - player.y); if (f.reg === region && d < fd) { fd = d; nearFollower = f; } } }
+  if (!nearNpc && !nearFruit && !nearFlower && !nearRock && !nearFollower && pet.reg === region && Math.hypot(pet.x - player.x, pet.y - player.y) < TILE * 1.4) nearPet = true;
+  const h = $('interact-hint'), target = nearNpc || nearFruit || nearFlower || nearRock || nearFollower || nearPet;
   h.classList.toggle('hidden', !target);
   if (nearNpc) h.textContent = `💬 Space / E : ${NPCS[nearNpc.id].name}와(과) 대화`;
   else if (nearFlower) { const ic = FLOWERS[SEASONS[cal.season].id].icon; h.textContent = flowerReady(nearFlower.i) ? `${ic} Space / E : 꽃 채집` : '🌱 꽃이 다시 자라는 중'; }
   else if (nearRock) h.textContent = '🪨 Space / E : 바위에 앉기';
+  else if (nearFollower) h.textContent = `💬 Space / E : ${NPCS[nearFollower.id].name}와(과) 대화 (동행 중)`;
   else if (nearPet) h.textContent = '🐾 Space / E : 콩콩이와 놀기';
   else if (nearFruit) { const fr = FRUITS[nearFruit.f.fruit]; h.textContent = fruitReady(nearFruit.i) ? `${fr.icon} Space / E : ${fr.name} 채집` : `🌱 ${fr.name} 나무 (열매가 다시 자라는 중)`; }
   $('btn-act').classList.toggle('near', !!target);
@@ -697,7 +702,7 @@ canvas.addEventListener('pointerdown', () => { if (concert) concertWave(); });
 function tryInteract() {
   if (paused || narrationOpen() || dialogOpen()) return;
   if (sit) { if (gaze) { gaze = false; updateNearNpc(); return; } return standUp(); }
-  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i); else if (nearFlower) gatherFlower(nearFlower.i); else if (nearRock) sitRock(nearRock); else if (nearPet) startTalk('kongkong');
+  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i); else if (nearFlower) gatherFlower(nearFlower.i); else if (nearRock) sitRock(nearRock); else if (nearFollower) startTalk(nearFollower.id); else if (nearPet) startTalk('kongkong');
 }
 
 // ---------- 길거리 꽃 채집 / 바위에 앉기 ----------
@@ -810,8 +815,58 @@ function drawRock(r) {
 }
 
 // ---------- 과일 채집 / 가방 / 버프 ----------
-let nearFruit = null, nearPet = false, nearFlower = null, nearRock = null, sit = null, gaze = false, birds = [];
+let nearFollower = null, nearFruit = null, nearPet = false, nearFlower = null, nearRock = null, sit = null, gaze = false, birds = [];
 const pet = { x: 0, y: 0, reg: null, flip: false, moving: false };
+// ---------- 동행 NPC ----------
+let followers = [], lastScene = {};
+const isCompanion = id => save.companions.includes(id);
+function applyCompanions() {      // 동행 중인 NPC는 마을에서 빠지고, 헤어지면 원래 자리로 돌아옴
+  for (const m of Object.values(mapCache)) m.npcs = m.npcsAll.filter(n => !save.companions.includes(n.id));
+  followers = save.companions.map(id => followers.find(f => f.id === id) || { id, x: player.x, y: player.y, reg: null, flip: false, moving: false });
+  updateNearNpc();
+}
+function updateFollowers(dt) {
+  followers.forEach((f, i) => {
+    if (f.reg !== region) { f.reg = region; f.x = player.x - 26 * (i + 1); f.y = player.y + 10; }
+    const lead = i === 0 ? player : followers[i - 1], d = Math.hypot(lead.x - f.x, lead.y - f.y), gap = i === 0 ? 52 : 46;
+    f.moving = d > gap + 4;
+    if (d > 520) { f.x = lead.x - 24; f.y = lead.y + 8; }
+    else if (d > gap) { const sp = Math.min((d - gap) * 5, 240) * dt; f.x += (lead.x - f.x) / d * sp; f.y += (lead.y - f.y) / d * sp; if (Math.abs(lead.x - f.x) > 3) f.flip = lead.x < f.x; }
+  });
+}
+function drawFollower(f) {
+  const hop = f.moving ? Math.abs(Math.sin(time * 10 + f.x * .01)) * 4 : Math.sin(time * 2 + f.y) * 1.2;
+  drawChar(f.id, f.x, f.y + 14, f.flip, hop, NPCS[f.id].name, '#c88');
+  if (nearFollower === f && !dialogOpen()) { ctx.font = `${TILE * 0.5}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000'; ctx.fillText('💬', f.x + SPRITE * 0.4, f.y + 14 - SPRITE + 4 + Math.sin(time * 5) * 3); }
+}
+function joinCompanion(id) {
+  const n = NPCS[id], L = COMPANION_LINES[id] || { join: '좋아, 같이 가자!', leave: '그럼 돌아갈게. 또 보자!' };
+  if (save.companions.length >= MAX_COMPANIONS) return say(id, n.name, `(루리 곁에는 이미 ${MAX_COMPANIONS}명이 함께하고 있어. 누군가와 헤어진 뒤에 다시 말해 줘!)`, null, () => menu(false));
+  save.companions.push(id); persist(); sfx(1000, .2, 'triangle'); toast(`🤝 ${n.name}와(과) 함께 다니기 시작했어요!`);
+  say(id, n.name, L.join, null, () => { applyCompanions(); closeDialog(); });
+}
+function leaveCompanion(id) {
+  const n = NPCS[id], L = COMPANION_LINES[id] || { leave: '그럼 돌아갈게. 또 보자!' };
+  say(id, n.name, L.leave, null, () => { save.companions = save.companions.filter(c => c !== id); followers = followers.filter(f => f.id !== id); persist(); applyCompanions(); toast(`👋 ${n.name}은(는) 원래 자리로 돌아갔어요`); closeDialog(); });
+}
+// 마주침: 동행 NPC가 짝이 되는 NPC(마을에 서 있거나 동행 중) 가까이 가면 특별한 대화
+function checkPairScenes() {
+  if (!followers.length || dialogOpen() || sit) return;
+  const targets = [...map.npcs.map(n => ({ id: n.id, x: (n.x + .5) * TILE, y: (n.y + .5) * TILE })), ...followers.filter(f => f.reg === region)];
+  for (const f of followers) for (const t of targets) {
+    if (t.id === f.id) continue;
+    const key = [f.id, t.id].sort().join('|'); if (!PAIR_SCENES[key]) continue;
+    if (Math.hypot(f.x - t.x, f.y - t.y) < TILE * 2.4 && Math.hypot(player.x - t.x, player.y - t.y) < 420 && time - (lastScene[key] || -999) > 150) return playPairScene(key, f.id, t.id);
+  }
+}
+function playPairScene(key, a, b) {
+  lastScene[key] = time; const sc = PAIR_SCENES[key], first = !save.events['pair:' + key];
+  const lines = first ? sc.lines : sc.again[Math.floor(Math.random() * sc.again.length)];
+  save.events['pair:' + key] = true; persist();
+  dlg = { npcId: lines[0][0], last: null }; $('dialog').classList.remove('hidden'); $('interact-hint').classList.add('hidden'); for (const k in keys) keys[k] = false;
+  const step = k => { if (k >= lines.length) { if (first) toast('✨ 특별한 대화를 들었어요!'); return closeDialog(); } const [spk, txt] = lines[k]; dlg.npcId = spk; gainText(0); say(spk, NPCS[spk].name, txt, null, () => step(k + 1)); };
+  step(0);
+}
 function updatePet(dt) {
   if (pet.reg !== region) { pet.reg = region; pet.x = player.x; pet.y = player.y + 20; }
   const f = player.face || [0, 1], tx = player.x - f[0] * 34 + (f[0] ? 0 : 14), ty = player.y - f[1] * 30 + 16, d = Math.hypot(tx - pet.x, ty - pet.y);
@@ -996,6 +1051,7 @@ function menu(first) {
     { label: '🎁 선물하기', fn: () => giftMenu() },
   ];
   if (id === 'nakhwa') choices.push({ label: '🃏 쓰리 카드 몬테', fn: () => say(id, n.name, n.monte.ask, [{ label: '좋아요!', fn: () => openMonte() }, { label: '다음에', fn: () => menu(false), cls: 'next' }]) });
+  if (!n.pet && affectionLevel(save.affection[id] || 0) >= 5) choices.push(isCompanion(id) ? { label: '👋 여기서 헤어지기', fn: () => leaveCompanion(id) } : { label: '🤝 같이 가자', fn: () => joinCompanion(id) });
   if (id === 'lisa') choices.push({ label: '🔧 리사의 작업대', fn: () => workbench() });
   if (n.pet) return say('ruri', '루리', '콩콩이와 뭘 할까?', [...choices.slice(0, 2), { label: '👋 다음에 또!', fn: () => say(id, n.name, n.ok, null, closeDialog) }]);
 
@@ -1348,6 +1404,7 @@ resize();
 let startId = REGIONS[save.region] && isOpen(save.region) ? save.region : 'rain';
 updateClock();
 enterRegion(startId, null, true);
+applyCompanions();
 checkKeyModal();
 let last = performance.now();
 function loop(now) {
@@ -1356,5 +1413,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();
