@@ -72,3 +72,8 @@ const juiceKey = (a, b) => JUICES[`juice_${a}_${b}`] ? `juice_${a}_${b}` : `juic
 const STONE = { name: '돌멩이', icon: '🪨' }, ROCK_ITEM = { name: '인공 바위', icon: '🪨' };   // 인벤토리 키: 'stone', 'rock'
 const STONE_REGROW_SEC = 240, STONE_GIFT = 3, STONES_PER_ROCK = 4, PLACED_ROCK_MAX = 10;         // 다시 생기는 시간(현실 초 기준), 선물 호감도, 제작 재료 수, 지역별 설치 한도
 SELL_PRICE.stone = 3;
+
+// ---------- 돌사탕 선물 ----------
+// 돌사탕은 개수(inventory.stone_candy)로 보관하고, 하나라도 있으면 옷장에서 손에 들 수 있음. NPC는 한 명당 하나만 받고, 받은 뒤로는 계속 들고 다님(save.holding)
+const STONE_CANDY_GIFT = 12;                                    // 선물 호감도
+const HOLD_LEFT = ['lisa', 'mimi', 'nakhwa'];                   // 오른손에 이미 돋보기/풍선/지팡이가 있어 반대 손에 드는 NPC

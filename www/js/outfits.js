@@ -13,7 +13,7 @@ const OUTFITS = {
   bow_tie:       { name: '나비넥타이',        slot: 'neck', price: 70,  desc: '단정한 멋쟁이 차림' },
   wings:         { name: '작은 날개',         slot: 'back', price: 200, desc: '하늘의 성을 꿈꾸는 날개' },
   light_stick:   { name: '팡파레 응원봉',     slot: 'hand', price: 180, desc: '「팡파레」 공식 응원봉 (퍼플에게서만 살 수 있어요)', seller: 'purple' },
-  stone_candy:   { name: '돌사탕',            slot: 'hand', price: 0, desc: '솜사탕과 돌멩이로 만든 신비한 사탕 (리사의 작업대에서 제작)', seller: 'lisa' },
+  stone_candy:   { name: '돌사탕',            slot: 'hand', price: 0, desc: '솜사탕과 돌멩이로 만든 신비한 사탕 (리사의 작업대에서 제작 · 선물 가능)', seller: 'lisa' },
   umbrella:      { name: '파란 우산',         slot: 'hand', price: 130, desc: '비 내리는 마을의 필수품' },
 };
 const OUTFIT_ORDER = Object.keys(OUTFITS);

@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, told: {}, companions: [], placedRocks: {}, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, told: {}, companions: [], placedRocks: {}, holding: {}, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -35,6 +35,7 @@ for (const id of NPC_ORDER) {   // startAffection 이 있는 NPC는 이미 만�
   const st = NPCS[id].startAffection;
   if (st && save.met[id] && (save.affection[id] || 0) < st) save.affection[id] = st;
 }
+if (save.wardrobe.stone_candy && !save.inventory.stone_candy) save.inventory.stone_candy = 1;   // 개수제 이전에 만든 돌사탕
 save.companions = (save.companions || []).filter(id => NPCS[id] && !NPCS[id].pet).slice(0, MAX_COMPANIONS);
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} }   // 저장소를 못 쓰는 환경(샌드박스 등)에서도 게임은 계속 진행
 
@@ -328,7 +329,7 @@ function updateHud() {
 function renderPanel() {
   $('friend-list').innerHTML = NPC_ORDER.map(id => {
     const n = NPCS[id], met = save.met[id], pts = save.affection[id] || 0, lv = affectionLevel(pts);
-    return `<li><img src="assets/characters/${id}.png" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'}${isCompanion(id) ? ' 🤝' : ''} <small>${REGIONS[n.region].icon}${(n.alsoIn || []).map(r => REGIONS[r].icon).join('')}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX + (save.likesKnown[id] ? ' · 좋아하는 과일 ' + FRUITS[save.likesKnown[id]].icon : '') : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
+    return `<li><img src="${portraitFor(id)}" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'}${isCompanion(id) ? ' 🤝' : ''} <small>${REGIONS[n.region].icon}${(n.alsoIn || []).map(r => REGIONS[r].icon).join('')}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX + (save.likesKnown[id] ? ' · 좋아하는 과일 ' + FRUITS[save.likesKnown[id]].icon : '') : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
   }).join('');
   $('region-list').innerHTML = REGION_ORDER.map(id => {
     const d = REGIONS[id], open = isOpen(id);
@@ -615,9 +616,19 @@ function equippedLayers() {
   return { back: pickImgs(OUTFIT_BACK), front: pickImgs(OUTFIT_FRONT) };
 }
 const portraitCache = {};
-function portraitFor(speakerId) {     // 대화창 얼굴: 루리는 착용한 장식을 합성
+function portraitFor(speakerId) {     // 대화창 얼굴: 루리는 착용한 장식을, NPC는 선물받은 돌사탕을 합성
   const plain = `assets/characters/${speakerId}.png`;
-  if (speakerId !== 'ruri' || !IMAGES.ruri) return plain;
+  if (speakerId !== 'ruri') {
+    const im = IMAGES[speakerId], candy = IMAGES.outfit_stone_candy, k = 'hold:' + speakerId;
+    if (!save.holding[speakerId] || !im || !candy) return plain;
+    if (portraitCache[k]) return portraitCache[k];
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+      g.drawImage(im, 0, 0, 256, 256); if (HOLD_LEFT.includes(speakerId)) { g.translate(256, 0); g.scale(-1, 1); } g.drawImage(candy, 0, 0, 256, 256);
+      return (portraitCache[k] = c.toDataURL());
+    } catch { return plain; }
+  }
+  if (!IMAGES.ruri) return plain;
   const L = equippedLayers(); if (!L.back.length && !L.front.length) return plain;
   const key = JSON.stringify(save.equipped) + L.back.length + L.front.length;
   if (portraitCache[key]) return portraitCache[key];
@@ -636,6 +647,7 @@ function drawChar(id, x, footY, flip, bob, label, fallback) {
     if (L) L.back.forEach(i => ctx.drawImage(i, -SPRITE / 2, dy, SPRITE, SPRITE));
     ctx.drawImage(im, -SPRITE / 2, dy, SPRITE, SPRITE);
     if (L) L.front.forEach(i => ctx.drawImage(i, -SPRITE / 2, dy, SPRITE, SPRITE));
+    else if (save.holding[id] && IMAGES.outfit_stone_candy) { if (HOLD_LEFT.includes(id)) ctx.scale(-1, 1); ctx.drawImage(IMAGES.outfit_stone_candy, -SPRITE / 2, dy, SPRITE, SPRITE); }
     ctx.restore();
   } else {                                      // 이미지가 없을 때의 임시 도형
     ctx.fillStyle = fallback || '#888'; ctx.beginPath(); ctx.arc(x, footY - 22 - bob, 18, 0, 7); ctx.fill();
@@ -994,7 +1006,7 @@ function wardrobeHtml() {
   if (!owned.length) return h + '<li><span class="nm"><small>아직 장식이 없어요. 촌장의 상점에서 살 수 있어요!</small></span></li>';
   return h + owned.map(o => {
     const on = save.equipped[OUTFITS[o].slot] === o;
-    return `<li class="${on ? 'worn' : ''}">${previewHtml(o)}<span class="nm">${OUTFITS[o].name}<small>${OUTFIT_SLOTS[OUTFITS[o].slot]} · ${OUTFITS[o].desc}</small></span><button data-wear="${o}">${on ? '해제' : '착용'}</button></li>`;
+    return `<li class="${on ? 'worn' : ''}">${previewHtml(o)}<span class="nm">${OUTFITS[o].name}${o === 'stone_candy' ? ` × ${count(o)}` : ''}<small>${OUTFIT_SLOTS[OUTFITS[o].slot]} · ${OUTFITS[o].desc}</small></span><button data-wear="${o}">${on ? '해제' : '착용'}</button></li>`;
   }).join('');
 }
 function toggleWear(o) {
@@ -1197,7 +1209,7 @@ $('shop-close').onclick = closeShop;
 function giftLeft(id) { const g = save.gifts[id]; return !g || g.d !== today() ? GIFT_DAILY_LIMIT : Math.max(0, GIFT_DAILY_LIMIT - g.n); }
 function giftMenu() {
   const id = dlg.npcId, n = NPCS[id], isPet = !!n.pet;
-  const snacks = [...FRUIT_ORDER.filter(f => count(f) > 0).map(f => [f, `${FRUITS[f].icon} ${FRUITS[f].name}`]), ...CANDY_ORDER.filter(k => count(k) > 0).map(k => [k, `${CANDIES[k].icon} ${CANDIES[k].name}`]), ...JUICE_ORDER.filter(k => count(k) > 0).map(k => [k, `${JUICES[k].icon} ${JUICES[k].name}`]), ...Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => [k, `${FLOWER_ITEMS[k].icon} ${FLOWER_ITEMS[k].name}`]), ...(!isPet && count('stone') ? [['stone', `${STONE.icon} ${STONE.name}`]] : [])];   // 콩콩이는 돌멩이를 먹을 수 없음
+  const snacks = [...FRUIT_ORDER.filter(f => count(f) > 0).map(f => [f, `${FRUITS[f].icon} ${FRUITS[f].name}`]), ...CANDY_ORDER.filter(k => count(k) > 0).map(k => [k, `${CANDIES[k].icon} ${CANDIES[k].name}`]), ...JUICE_ORDER.filter(k => count(k) > 0).map(k => [k, `${JUICES[k].icon} ${JUICES[k].name}`]), ...Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => [k, `${FLOWER_ITEMS[k].icon} ${FLOWER_ITEMS[k].name}`]), ...(!isPet && count('stone') ? [['stone', `${STONE.icon} ${STONE.name}`]] : []), ...(!isPet && count('stone_candy') ? [['stone_candy', '🍭 돌사탕']] : [])];   // 콩콩이는 돌멩이를 먹을 수 없음
   if (!snacks.length) return say('ruri', '루리', isPet ? '(콩콩이에게 줄 간식이 없네… 과일을 따거나 솜사탕을 사 와야겠다!)' : '(선물할 게 없네… 과일을 따거나 촌장 상점에서 솜사탕을 사 와야겠다!)', null, () => menu(false));
   say('ruri', '루리', isPet ? '콩콩이에게 뭘 줄까?' : '어떤 걸 선물할까?', [
     ...snacks.map(([k, label]) => ({ label: `${label} (${count(k)})`, fn: () => giveFruit(k) })),
@@ -1206,6 +1218,7 @@ function giftMenu() {
 }
 // 과일·솜사탕 선물 (NPC: 과일 GIFT_LOVE/OK, 솜사탕 CANDY_LOVE/OK · 콩콩이: 과일 PET_FRUIT_GAIN, 솜사탕은 맛 무관 PET_CANDY_GAIN)
 function giveFruit(k) {
+  if (k === 'stone_candy') return giveStoneCandy();
   const id = dlg.npcId, n = NPCS[id], cd = CANDIES[k], fl = FLOWER_ITEMS[k], ju = JUICES[k], st = k === 'stone', it = cd || fl || ju || (st ? STONE : FRUITS[k]);
   if (st && n.pet) return menu(false);
   const fav = ju ? ju.fruits.find(f => f === FAVORITE_FRUIT[id]) : cd ? cd.flavor : fl || st ? null : k;
@@ -1246,18 +1259,30 @@ function craftRock() {
   persist(); updateHud(); sfx(500, .25, 'triangle'); toast('🪨 인공 바위가 완성됐어요! 가방에서 설치할 수 있어요');
   say(id, n.name, '……완성. 흩어진 조각들이 다시 하나의 바위가 됐어요. 마음에 드는 곳에 놓아 보세요.', null, back);
 }
-// 돌사탕: 먹거나 선물하는 게 아니라 루리가 손에 드는 장식 → 옷장(wardrobe)에 하나만 보관
+// 돌사탕: 손에 드는 장식. 개수는 inventory, 착용 가능 여부는 wardrobe 로 관리하고 NPC에게 선물할 수 있음
 function craftStoneCandy() {
   const id = dlg.npcId, n = NPCS[id], back = () => workbench();
-  if (save.wardrobe.stone_candy) return say(id, n.name, '돌사탕은 이미 가지고 계시잖아요. 가방의 옷장을 살펴보세요.', null, back);
+  if (count('stone_candy') >= FRUIT_MAX) return say(id, n.name, '돌사탕은 더 들 수 없을 만큼 많은데요…', null, back);
   if (count('candy') < 1) return say(id, n.name, '아무 맛도 입히지 않은 솜사탕이 하나 필요해요. 촌장님 상점에서 사 오세요.', null, back);
   if (count('stone') < 1) return say(id, n.name, '돌멩이가 하나 필요해요. 바위 근처를 살펴보면 떨어져 있을 거예요.', null, back);
-  save.inventory.candy = count('candy') - 1; save.inventory.stone = count('stone') - 1; save.wardrobe.stone_candy = true;
+  save.inventory.candy = count('candy') - 1; save.inventory.stone = count('stone') - 1; save.inventory.stone_candy = count('stone_candy') + 1; save.wardrobe.stone_candy = true;
   persist(); updateHud(); sfx(1200, .25, 'triangle'); toast('🍭 돌사탕이 완성됐어요! 옷장에 넣어 두었어요');
-  say(id, n.name, '……완성. 돌사탕이에요. 먹으면 이가 상하니까, 손에 들고 다니는 장식으로 쓰세요.', [
+  say(id, n.name, '……완성. 돌사탕이에요. 먹으면 이가 상하니까, 손에 들고 다니는 장식으로 쓰세요. 누군가에게 선물해도 좋고요.', save.equipped.hand === 'stone_candy' ? null : [
     { label: '🍭 바로 손에 들기', fn: () => { if (save.equipped.hand !== 'stone_candy') toggleWear('stone_candy'); back(); } },
     { label: '나중에', fn: back, cls: 'next' },
-  ]);
+  ], back);
+}
+function giveStoneCandy() {
+  const id = dlg.npcId, n = NPCS[id];
+  if (n.pet || count('stone_candy') < 1) return menu(false);
+  if (save.holding[id]) return say(id, n.name, '(이미 받은 돌사탕을 손에 꼭 쥐고 있어요. 하나면 충분해 보여요.)', null, () => menu(false));
+  if (giftLeft(id) <= 0) return say(id, n.name, '🍭 마음은 정말 고마워. 그런데 오늘은 이미 충분히 받았어. 아껴 뒀다가 내일 줘!', null, () => menu(false));
+  save.inventory.stone_candy = count('stone_candy') - 1;
+  if (!count('stone_candy')) { delete save.wardrobe.stone_candy; if (save.equipped.hand === 'stone_candy') delete save.equipped.hand; }   // 마지막 하나를 주면 루리 손에서도 사라짐
+  const g = save.gifts[id]; save.gifts[id] = g && g.d === today() ? { d: g.d, n: g.n + 1 } : { d: today(), n: 1 };
+  save.holding[id] = true;
+  const lv = addAffection(id, STONE_CANDY_GIFT); persist(); updateHud(); gainText(STONE_CANDY_GIFT); sfx(1000, .2, 'triangle');
+  say(id, n.name, `🍭 ${STONE_CANDY_REACT[id] || n.love}`, null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
 }
 function candyMenu() {
   const id = dlg.npcId, n = NPCS[id];
