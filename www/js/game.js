@@ -723,7 +723,9 @@ function toggleGaze() {
   updateNearNpc();
 }
 function newBird(init, i) { const dir = Math.random() < .75 ? 1 : -1; return { x: init ? Math.random() : (dir > 0 ? -.1 : 1.1), y: .12 + Math.random() * .45, v: (.04 + Math.random() * .05) * dir, ph: Math.random() * 6, sz: .6 + Math.random() * .7, dy: (Math.random() - .5) * .01 }; }
-function updateBirds(dt) { for (const b of birds) { b.x += b.v * dt; b.y += Math.sin(time * .8 + b.ph) * b.dy * dt * 4; if (b.x < -.15 || b.x > 1.15) Object.assign(b, newBird(false)); } }
+function updateBirds(dt) {
+  // 겨울 밤에 하늘을 바라보면 오리온자리를 본 것으로 기록 (세레네와의 대화에 반영)
+  if (!save.events.orion && SEASONS[cal.season].id === 'winter' && nightAlpha(cal.minute / 60) / 0.45 > .4) { save.events.orion = true; persist(); toast('✨ 오리온자리를 보았어요!'); } for (const b of birds) { b.x += b.v * dt; b.y += Math.sin(time * .8 + b.ph) * b.dy * dt * 4; if (b.x < -.15 || b.x > 1.15) Object.assign(b, newBird(false)); } }
 const mixC = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const hexC = s => [1, 3, 5].map(i => parseInt(s.substr(i, 2), 16));
 function drawSky() {
@@ -974,6 +976,7 @@ function startTalk(id) {
       const t = (n.outfitReact || {})[o];
       if (t && !save.events[`${id}:outfit:${o}`]) { save.events[`${id}:outfit:${o}`] = true; extra.push(t); }
     }
+    for (const [ev, t] of Object.entries(n.eventReact || {})) if (save.events[ev] && !save.events[`${id}:ev:${ev}`]) { save.events[`${id}:ev:${ev}`] = true; extra.push(t); }
     if (extra.length) persist();
     const playExtra = k => k >= extra.length ? menu(false) : say(id, n.name, extra[k], null, () => playExtra(k + 1));
     say(id, n.name, n.greet[lv <= 1 ? 0 : lv <= 3 ? 1 : 2], null, () => playExtra(0));
