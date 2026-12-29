@@ -65,3 +65,10 @@ FRUIT_ORDER.forEach((a, i) => FRUIT_ORDER.slice(i).forEach(b => {
 }));
 const EXTRACT_ORDER = Object.keys(EXTRACTS), JUICE_ORDER = Object.keys(JUICES);
 const juiceKey = (a, b) => JUICES[`juice_${a}_${b}`] ? `juice_${a}_${b}` : `juice_${b}_${a}`;
+
+// ---------- 돌멩이 · 인공 바위 ----------
+// 바위(지형/추가/인공 모두) 근처에 돌멩이가 하나씩 떨어져 있음. 줍기 → 선물 / 상점 판매 / 리사의 작업대에서 STONES_PER_ROCK개로 인공 바위 1개.
+// 인공 바위는 가방에서 설치·회수하며, 설치하면 기존 바위와 완전히 같은 목록에 들어가 기능이 동일함(앉기, 하늘 바라보기, 근처에 돌멩이 생성)
+const STONE = { name: '돌멩이', icon: '🪨' }, ROCK_ITEM = { name: '인공 바위', icon: '🪨' };   // 인벤토리 키: 'stone', 'rock'
+const STONE_REGROW_SEC = 240, STONE_GIFT = 3, STONES_PER_ROCK = 4, PLACED_ROCK_MAX = 10;         // 다시 생기는 시간(현실 초 기준), 선물 호감도, 제작 재료 수, 지역별 설치 한도
+SELL_PRICE.stone = 3;

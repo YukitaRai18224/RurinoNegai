@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, told: {}, companions: [], gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, told: {}, companions: [], placedRocks: {}, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -52,6 +52,11 @@ function isOpen(id) {
 
 // ---------- 맵 생성 ----------
 const mapCache = {};
+const DIR8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+function stoneSpotNear(s, rng, free, gates) {
+  const c = DIR8.map(([dx, dy]) => ({ x: s.x + dx, y: s.y + dy })).filter(t => free(t.x + ',' + t.y) && gates.every(g => Math.abs(g.x - t.x) + Math.abs(g.y - t.y) >= 2));
+  return c.length ? c[Math.floor(rng() * c.length)] : null;
+}
 function buildRegion(id) {
   if (mapCache[id]) return mapCache[id];
   const def = REGIONS[id], { w, h } = def, rnd = mulberry32(hashStr(id));
@@ -182,6 +187,10 @@ function buildRegion(id) {
   }
   const seats = rocks.map(r => ({ x: r.x, y: r.y }));
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (deco[y][x] === '🪨') seats.push({ x, y });   // 지형의 바위도 앉을 수 있음
+  // 바위마다 걸어갈 수 있는 옆 타일 하나에 돌멩이 자리
+  const reachSet = new Set(reach.map(([x, y]) => x + ',' + y)), sr = mulberry32(hashStr(id + 'stone')), stones = [];
+  for (const s of seats) { const c = stoneSpotNear(s, sr, k => reachSet.has(k) && !taken.has(k), gates); if (c) { stones.push(c); taken.add(c.x + ',' + c.y); } }
+  for (const r of save.placedRocks[id] || []) { rocks.push(r); seats.push(r); if (r.stone) stones.push(r.stone); }
 
   // 바닥 색 / 잔무늬 (그릴 때 보이는 타일만 그림)
   const gr = mulberry32(hashStr(id + 'g'));
@@ -192,7 +201,7 @@ function buildRegion(id) {
     gcol[y][x] = isWater(x, y) ? ['#4f93c6', '#4a8cc0'][(x + y) % 2] : path[y][x] ? z.path : z.ground[(x + y) % 2];
     if (!path[y][x] && gr() < 0.12) speck[y][x] = [gr() * 30, gr() * 30];
   }
-  return (mapCache[id] = { def, w, h, solid, deco, gcol, speck, zoneOf, zones, stars, gates, npcs: npcs.filter(n => !save.companions.includes(n.id)), npcsAll: npcs, fruits, flowers, rocks, seats, spawn });
+  return (mapCache[id] = { def, w, h, solid, deco, gcol, speck, zoneOf, zones, stars, gates, npcs: npcs.filter(n => !save.companions.includes(n.id)), npcsAll: npcs, fruits, flowers, rocks, seats, stones, reachSet, spawn });
 }
 
 // 이모지 스프라이트 캐시 (매 프레임 fillText 하지 않도록)
@@ -337,7 +346,7 @@ $('btn-reset').onclick = () => {      // confirm() 대신 2단계 버튼 (confir
     resetTimer = setTimeout(() => { resetTimer = null; b.textContent = '처음부터 다시'; }, 3000); return;
   }
   clearTimeout(resetTimer); resetTimer = null; b.textContent = '처음부터 다시';
-  save = freshSave(); save.coins = 0; persist(); $("panel").classList.add("hidden"); enterRegion("rain");
+  save = freshSave(); save.coins = 0; persist(); $("panel").classList.add("hidden"); for (const k in mapCache) delete mapCache[k]; sit = null; gaze = false; enterRegion("rain"); applyCompanions();
 };
 
 function checkKeyModal() {
@@ -582,6 +591,7 @@ function render() {
   const actors = map.npcs.map(n => ({ y: (n.y + 0.5) * TILE + 14, draw: () => drawNpc(n) }));
   map.fruits.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 14, draw: () => drawFruitSpot(f, i) }));
   map.flowers.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 8, draw: () => drawFlowerSpot(f, i) }));
+  map.stones.forEach(s => { if (stoneReady(s)) actors.push({ y: (s.y + 0.5) * TILE, draw: () => drawStone(s) }); });
   map.rocks.forEach(r => actors.push({ y: (r.y + 0.5) * TILE - 4, draw: () => drawRock(r) }));
   followers.forEach(f => { if (f.reg === region) actors.push({ y: f.y + 14, draw: () => drawFollower(f) }); });
   actors.push({ y: player.y + 14, draw: drawPlayer });
@@ -675,7 +685,7 @@ function updateNearNpc() {
     const d = Math.hypot((f.x + 0.5) * TILE - player.x, (f.y + 0.5) * TILE - player.y);
     if (d < fd) { fd = d; bf = { f, i }; }
   });
-  nearPet = false; nearFlower = null; nearRock = null;
+  nearPet = false; nearFlower = null; nearRock = null; nearStone = null;
   $('btn-sky').classList.toggle('hidden', !sit); $('btn-sky').textContent = gaze ? '👀 그만 보기' : '☁️ 하늘 바라보기';
   if (sit) { nearNpc = null; nearFruit = null; nearFollower = null; $('interact-hint').textContent = gaze ? '👀 Space / E : 그만 보기 · 이동 : 일어나기' : '🪨 Space / E / 이동 : 일어나기'; $('interact-hint').classList.remove('hidden'); $('btn-act').classList.add('near'); return; }
   nearFruit = bf && (!best || fd < bd) ? bf : null;     // NPC와 나무가 둘 다 가까우면 더 가까운 쪽
@@ -684,15 +694,19 @@ function updateNearNpc() {
     let bd2 = TILE * 1.1 * mul, rd = TILE * 1.4 * mul;
     map.flowers.forEach((f, i) => { const d = Math.hypot((f.x + 0.5) * TILE - player.x, (f.y + 0.5) * TILE - player.y); if (d < bd2) { bd2 = d; nearFlower = { f, i }; } });
     for (const s of map.seats) { const d = Math.hypot((s.x + 0.5) * TILE - player.x, (s.y + 0.5) * TILE - player.y); if (d < rd) { rd = d; nearRock = s; } }
-    if (nearFlower && nearRock) { if (bd2 <= rd) nearRock = null; else nearFlower = null; }   // 더 가까운 쪽
+    let sd = TILE * 1.1 * mul;
+    for (const s of map.stones) { const d = Math.hypot((s.x + 0.5) * TILE - player.x, (s.y + 0.5) * TILE - player.y); if (d < sd && stoneReady(s)) { sd = d; nearStone = s; } }
+    const m = Math.min(nearFlower ? bd2 : Infinity, nearRock ? rd : Infinity, nearStone ? sd : Infinity);   // 셋 중 가장 가까운 것만
+    if (nearFlower && bd2 > m) nearFlower = null; if (nearStone && (sd > m || nearFlower)) nearStone = null; if (nearRock && (rd > m || nearFlower || nearStone)) nearRock = null;
   }
   nearFollower = null;
-  if (!nearNpc && !nearFruit && !nearFlower && !nearRock) { let fd = TILE * 1.4 * mul; for (const f of followers) { const d = Math.hypot(f.x - player.x, f.y - player.y); if (f.reg === region && d < fd) { fd = d; nearFollower = f; } } }
-  if (!nearNpc && !nearFruit && !nearFlower && !nearRock && !nearFollower && pet.reg === region && Math.hypot(pet.x - player.x, pet.y - player.y) < TILE * 1.4) nearPet = true;
-  const h = $('interact-hint'), target = nearNpc || nearFruit || nearFlower || nearRock || nearFollower || nearPet;
+  if (!nearNpc && !nearFruit && !nearFlower && !nearStone && !nearRock) { let fd = TILE * 1.4 * mul; for (const f of followers) { const d = Math.hypot(f.x - player.x, f.y - player.y); if (f.reg === region && d < fd) { fd = d; nearFollower = f; } } }
+  if (!nearNpc && !nearFruit && !nearFlower && !nearStone && !nearRock && !nearFollower && pet.reg === region && Math.hypot(pet.x - player.x, pet.y - player.y) < TILE * 1.4) nearPet = true;
+  const h = $('interact-hint'), target = nearNpc || nearFruit || nearFlower || nearStone || nearRock || nearFollower || nearPet;
   h.classList.toggle('hidden', !target);
   if (nearNpc) h.textContent = `💬 Space / E : ${NPCS[nearNpc.id].name}와(과) 대화`;
   else if (nearFlower) { const ic = FLOWERS[SEASONS[cal.season].id].icon; h.textContent = flowerReady(nearFlower.i) ? `${ic} Space / E : 꽃 채집` : '🌱 꽃이 다시 자라는 중'; }
+  else if (nearStone) h.textContent = '🪨 Space / E : 돌멩이 줍기';
   else if (nearRock) h.textContent = '🪨 Space / E : 바위에 앉기';
   else if (nearFollower) h.textContent = `💬 Space / E : ${NPCS[nearFollower.id].name}와(과) 대화 (동행 중)`;
   else if (nearPet) h.textContent = '🐾 Space / E : 콩콩이와 놀기';
@@ -703,7 +717,7 @@ canvas.addEventListener('pointerdown', () => { if (concert) concertWave(); });
 function tryInteract() {
   if (paused || narrationOpen() || dialogOpen()) return;
   if (sit) { if (gaze) { gaze = false; updateNearNpc(); return; } return standUp(); }
-  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i); else if (nearFlower) gatherFlower(nearFlower.i); else if (nearRock) sitRock(nearRock); else if (nearFollower) startTalk(nearFollower.id); else if (nearPet) startTalk('kongkong');
+  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i); else if (nearFlower) gatherFlower(nearFlower.i); else if (nearStone) gatherStone(nearStone); else if (nearRock) sitRock(nearRock); else if (nearFollower) startTalk(nearFollower.id); else if (nearPet) startTalk('kongkong');
 }
 
 // ---------- 길거리 꽃 채집 / 바위에 앉기 ----------
@@ -716,6 +730,50 @@ function gatherFlower(i) {
   const got = Math.min(1 + (Math.random() < 0.3 ? 1 : 0), FRUIT_MAX - count(k));
   save.inventory[k] = count(k) + got; save.fruitReady[flowerKey(i)] = save.gt + FLOWER_REGROW_SEC * GAME_MIN_PER_REAL_SEC;
   persist(); updateHud(); updateNearNpc(); sfx(980, .1, 'triangle'); toast(`${fl.icon} ${fl.name} +${got}`);
+}
+// ---------- 돌멩이 / 인공 바위 ----------
+const stoneKey = s => `${region}:s${s.x},${s.y}`;
+const stoneReady = s => fruitRdy(stoneKey(s)) <= save.gt;
+function gatherStone(s) {
+  if (!stoneReady(s)) return;
+  if (count('stone') >= FRUIT_MAX) return toast(`${STONE.icon} ${STONE.name}를 더 들 수 없어요 (최대 ${FRUIT_MAX}개)`);
+  save.inventory.stone = count('stone') + 1; save.fruitReady[stoneKey(s)] = save.gt + STONE_REGROW_SEC * GAME_MIN_PER_REAL_SEC;
+  persist(); updateHud(); updateNearNpc(); sfx(360, .1, 'triangle'); toast(`${STONE.icon} ${STONE.name} +1`);
+}
+const canBuild = () => !paused && !sit && !concert && !dialogOpen() && !narrationOpen();
+function placeRock() {        // 바라보는 쪽 타일부터, 막혀 있으면 주변 타일에 설치
+  if (count('rock') < 1 || !canBuild()) return;
+  const list = save.placedRocks[region] = save.placedRocks[region] || [];
+  if (list.length >= PLACED_ROCK_MAX) return toast(`이 지역에는 인공 바위를 더 놓을 수 없어요 (최대 ${PLACED_ROCK_MAX}개)`);
+  const used = new Set([...map.stars, ...map.npcsAll, ...map.fruits, ...map.flowers, ...map.seats, ...map.stones].map(o => o.x + ',' + o.y));
+  const free = k => map.reachSet.has(k) && !used.has(k);
+  const px = Math.floor(player.x / TILE), py = Math.floor(player.y / TILE), front = [Math.round(player.face[0]), Math.round(player.face[1])];
+  const t = [front, ...DIR8].map(([dx, dy]) => ({ x: px + dx, y: py + dy })).find(t => !(t.x === px && t.y === py) && free(t.x + ',' + t.y) && map.gates.every(g => Math.abs(g.x - t.x) + Math.abs(g.y - t.y) >= 3));
+  if (!t) return toast('여기에는 놓을 자리가 없어요. 조금 넓은 곳으로 가 볼까요?');
+  used.add(t.x + ',' + t.y); t.stone = stoneSpotNear(t, Math.random, free, map.gates);
+  if (t.stone) { map.stones.push(t.stone); save.fruitReady[stoneKey(t.stone)] = save.gt + STONE_REGROW_SEC * GAME_MIN_PER_REAL_SEC; }   // 설치 직후에는 돌멩이가 없음 (설치·회수 반복으로 얻는 것 방지)
+  list.push(t); map.rocks.push(t); map.seats.push(t); save.inventory.rock = count('rock') - 1;
+  persist(); updateHud(); updateNearNpc(); toggleInv(false); sfx(300, .2, 'triangle'); toast('🪨 인공 바위를 설치했어요! 앉아서 쉴 수 있어요');
+}
+function nearestPlacedRock() {
+  let best = null, bd = TILE * 2;
+  for (const r of save.placedRocks[region] || []) { const d = Math.hypot((r.x + .5) * TILE - player.x, (r.y + .5) * TILE - player.y); if (d < bd) { bd = d; best = r; } }
+  return best;
+}
+function pickupRock() {
+  if (!canBuild()) return;
+  const r = nearestPlacedRock(); if (!r) return toast('가까이에 회수할 인공 바위가 없어요');
+  if (count('rock') >= FRUIT_MAX) return toast(`인공 바위를 더 들 수 없어요 (최대 ${FRUIT_MAX}개)`);
+  const drop = (arr, o) => { const i = arr.indexOf(o); if (i >= 0) arr.splice(i, 1); };
+  drop(save.placedRocks[region], r); drop(map.rocks, r); drop(map.seats, r);
+  if (r.stone) { drop(map.stones, r.stone); delete save.fruitReady[stoneKey(r.stone)]; }
+  save.inventory.rock = count('rock') + 1; persist(); updateHud(); updateNearNpc(); toggleInv(false); sfx(420, .15, 'triangle'); toast('🪨 인공 바위를 회수했어요');
+}
+function drawStone(s) {
+  const x = (s.x + 0.5) * TILE, y = (s.y + 0.5) * TILE + 6, z = TILE * .4;
+  ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(x, y + 1, 9, 3, 0, 0, 7); ctx.fill();
+  ctx.drawImage(emojiSprite('🪨'), x - z / 2, y - z * .85, z, z);
+  if (nearStone === s && !dialogOpen()) { ctx.font = `${TILE * .4}px serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#000'; ctx.fillText('✋', x, y - TILE * .6 + Math.sin(time * 5) * 3); }
 }
 function sitRock(s) {
   sit = { s, back: [player.x, player.y] }; player.x = (s.x + 0.5) * TILE; player.y = (s.y + 0.5) * TILE - 12;
@@ -816,7 +874,7 @@ function drawRock(r) {
 }
 
 // ---------- 과일 채집 / 가방 / 버프 ----------
-let nearFollower = null, nearFruit = null, nearPet = false, nearFlower = null, nearRock = null, sit = null, gaze = false, birds = [];
+let nearFollower = null, nearFruit = null, nearPet = false, nearFlower = null, nearRock = null, nearStone = null, sit = null, gaze = false, birds = [];
 const pet = { x: 0, y: 0, reg: null, flip: false, moving: false };
 // ---------- 동행 NPC ----------
 let followers = [], lastScene = {};
@@ -919,6 +977,8 @@ function renderInv() {
   $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('') +
     FLOWER_ORDER.filter(s => count('flower_' + s) > 0).map(s => `<li><span class="ic">${FLOWERS[s].icon}</span><span class="nm">${FLOWERS[s].name} × ${count('flower_' + s)}<small>길에서 딴 꽃 · 선물하거나 팔 수 있어요</small></span><button disabled>선물/판매</button></li>`).join('') +
     CANDY_ORDER.filter(k => k === 'candy' || count(k) > 0).map(k => `<li><span class="ic">${CANDIES[k].icon}</span><span class="nm">${CANDIES[k].name} × ${count(k)}<small>${CANDIES[k].desc}</small></span><button disabled>선물용</button></li>`).join('') +
+    (count('stone') ? `<li><span class="ic">${STONE.icon}</span><span class="nm">${STONE.name} × ${count('stone')}<small>선물하거나 팔 수 있어요 · 리사의 작업대에서 ${STONES_PER_ROCK}개로 인공 바위 제작</small></span><button disabled>선물/판매</button></li>` : '') +
+    (count('rock') || Object.values(save.placedRocks).some(l => l.length) ? `<li><span class="ic">${ROCK_ITEM.icon}</span><span class="nm">${ROCK_ITEM.name} × ${count('rock')}<small>이 지역에 설치 ${(save.placedRocks[region] || []).length}/${PLACED_ROCK_MAX} · 바라보는 쪽에 놓아요</small></span><button data-rock="place" ${count('rock') ? '' : 'disabled'}>설치</button><button data-rock="pickup" ${(save.placedRocks[region] || []).length ? '' : 'disabled'}>회수</button></li>` : '') +
     EXTRACT_ORDER.filter(k => count(k) > 0).map(k => `<li><span class="ic">${EXTRACTS[k].icon}</span><span class="nm">${EXTRACTS[k].name} × ${count(k)}<small>리사의 작업대에서 과일즙 2개로 주스를 만들 수 있어요</small></span><button disabled>재료</button></li>`).join('') +
     JUICE_ORDER.filter(k => count(k) > 0).map(k => `<li><span class="ic">${JUICES[k].icon}</span><span class="nm">${JUICES[k].name} × ${count(k)}<small>마시면(${JUICE_BUFF_SEC}초): ${JUICES[k].fruits.map(f => FRUITS[f].buff).join(' + ')}</small></span><button data-drink="${k}">마시기</button></li>`).join('') +
     ITEM_ORDER.map(k => `<li><span class="ic">${ITEMS[k].icon}</span><span class="nm">${ITEMS[k].name} × ${count(k)}<small>${ITEMS[k].desc}</small></span><button data-use="${k}" ${count(k) ? '' : 'disabled'}>사용</button></li>`).join('') + wardrobeHtml();
@@ -952,11 +1012,12 @@ function useItem(k) {
   toast(`${ITEMS[k].icon} ${ITEMS[k].name}을(를) 사용했어요 — ${ITEMS[k].desc}`);
 }
 $('inv-list').addEventListener('click', e => {
-  const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]'), w = e.target.closest('[data-wear]'), dr = e.target.closest('[data-drink]');
-  if (b) eatFruit(b.dataset.eat); else if (u) useItem(u.dataset.use); else if (w) toggleWear(w.dataset.wear); else if (dr) drinkJuice(dr.dataset.drink);
+  const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]'), w = e.target.closest('[data-wear]'), dr = e.target.closest('[data-drink]'), rk = e.target.closest('[data-rock]');
+  if (b) eatFruit(b.dataset.eat); else if (u) useItem(u.dataset.use); else if (w) toggleWear(w.dataset.wear); else if (dr) drinkJuice(dr.dataset.drink); else if (rk) rk.dataset.rock === 'place' ? placeRock() : pickupRock();
 });
 function toggleInv(force) {
   const open = force !== undefined ? force : $('inv').classList.contains('hidden');
+  if (open) renderInv();   // 지역별 설치 수 갱신
   $('inv').classList.toggle('hidden', !open); if (open) $('panel').classList.add('hidden');
 }
 $('btn-inv').onclick = () => toggleInv(); $('inv-close').onclick = () => toggleInv(false);
@@ -1100,7 +1161,7 @@ function closeShop() {
 function renderShop() {
   $('shop-coins').textContent = save.coins; renderShopOutfits();
   const sellRow = (f, ic, nm) => `<li><span class="ic">${ic}</span><span class="nm">${nm} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`;
-  $('shop-sell').innerHTML = Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => sellRow(k, FLOWER_ITEMS[k].icon, FLOWER_ITEMS[k].name)).join('') + FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`).join('');
+  $('shop-sell').innerHTML = (count('stone') ? sellRow('stone', STONE.icon, STONE.name) : '') + Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => sellRow(k, FLOWER_ITEMS[k].icon, FLOWER_ITEMS[k].name)).join('') + FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`).join('');
   const buyRow = (k, icon, name, desc, price, full) => `<li><span class="ic">${icon}</span><span class="nm">${name} (보유 ${count(k)})<small>${desc}</small></span><button data-buy="${k}" ${save.coins < price || full ? 'disabled' : ''}>🪙 ${price}</button></li>`;
   $('shop-buy').innerHTML = FRUIT_ORDER.map(f => buyRow(f, FRUITS[f].icon, FRUITS[f].name, '먹거나 선물할 수 있어요', BUY_PRICE[f], count(f) >= FRUIT_MAX)).join('') +
     ITEM_ORDER.map(k => buyRow(k, ITEMS[k].icon, ITEMS[k].name, ITEMS[k].desc, ITEMS[k].price, count(k) >= FRUIT_MAX)).join('') +
@@ -1136,7 +1197,7 @@ $('shop-close').onclick = closeShop;
 function giftLeft(id) { const g = save.gifts[id]; return !g || g.d !== today() ? GIFT_DAILY_LIMIT : Math.max(0, GIFT_DAILY_LIMIT - g.n); }
 function giftMenu() {
   const id = dlg.npcId, n = NPCS[id], isPet = !!n.pet;
-  const snacks = [...FRUIT_ORDER.filter(f => count(f) > 0).map(f => [f, `${FRUITS[f].icon} ${FRUITS[f].name}`]), ...CANDY_ORDER.filter(k => count(k) > 0).map(k => [k, `${CANDIES[k].icon} ${CANDIES[k].name}`]), ...JUICE_ORDER.filter(k => count(k) > 0).map(k => [k, `${JUICES[k].icon} ${JUICES[k].name}`]), ...Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => [k, `${FLOWER_ITEMS[k].icon} ${FLOWER_ITEMS[k].name}`])];
+  const snacks = [...FRUIT_ORDER.filter(f => count(f) > 0).map(f => [f, `${FRUITS[f].icon} ${FRUITS[f].name}`]), ...CANDY_ORDER.filter(k => count(k) > 0).map(k => [k, `${CANDIES[k].icon} ${CANDIES[k].name}`]), ...JUICE_ORDER.filter(k => count(k) > 0).map(k => [k, `${JUICES[k].icon} ${JUICES[k].name}`]), ...Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => [k, `${FLOWER_ITEMS[k].icon} ${FLOWER_ITEMS[k].name}`]), ...(!isPet && count('stone') ? [['stone', `${STONE.icon} ${STONE.name}`]] : [])];   // 콩콩이는 돌멩이를 먹을 수 없음
   if (!snacks.length) return say('ruri', '루리', isPet ? '(콩콩이에게 줄 간식이 없네… 과일을 따거나 솜사탕을 사 와야겠다!)' : '(선물할 게 없네… 과일을 따거나 촌장 상점에서 솜사탕을 사 와야겠다!)', null, () => menu(false));
   say('ruri', '루리', isPet ? '콩콩이에게 뭘 줄까?' : '어떤 걸 선물할까?', [
     ...snacks.map(([k, label]) => ({ label: `${label} (${count(k)})`, fn: () => giveFruit(k) })),
@@ -1145,17 +1206,18 @@ function giftMenu() {
 }
 // 과일·솜사탕 선물 (NPC: 과일 GIFT_LOVE/OK, 솜사탕 CANDY_LOVE/OK · 콩콩이: 과일 PET_FRUIT_GAIN, 솜사탕은 맛 무관 PET_CANDY_GAIN)
 function giveFruit(k) {
-  const id = dlg.npcId, n = NPCS[id], cd = CANDIES[k], fl = FLOWER_ITEMS[k], ju = JUICES[k], it = cd || fl || ju || FRUITS[k];
-  const fav = ju ? ju.fruits.find(f => f === FAVORITE_FRUIT[id]) : cd ? cd.flavor : fl ? null : k;
+  const id = dlg.npcId, n = NPCS[id], cd = CANDIES[k], fl = FLOWER_ITEMS[k], ju = JUICES[k], st = k === 'stone', it = cd || fl || ju || (st ? STONE : FRUITS[k]);
+  if (st && n.pet) return menu(false);
+  const fav = ju ? ju.fruits.find(f => f === FAVORITE_FRUIT[id]) : cd ? cd.flavor : fl || st ? null : k;
   if (giftLeft(id) <= 0)      // 한도 초과: 간식은 소모하지 않음
     return say(id, n.name, n.pet ? '콩… (배가 불러서 더 못 먹겠다는 듯 고개를 젓는다)' : `${it.icon} 마음은 정말 고마워. 그런데 오늘은 이미 충분히 받았어. 아껴 뒀다가 내일 줘!`, null, () => menu(false));
   save.inventory[k] = count(k) - 1;
   const g = save.gifts[id]; save.gifts[id] = g && g.d === today() ? { d: g.d, n: g.n + 1 } : { d: today(), n: 1 };
   const loved = !n.pet && !!fav && FAVORITE_FRUIT[id] === fav;
-  const gain = n.pet ? (ju ? PET_JUICE_GAIN : cd ? PET_CANDY_GAIN : PET_FRUIT_GAIN) : fl ? FLOWER_GIFT : ju ? (loved ? JUICE_LOVE : JUICE_OK) : cd ? (loved ? CANDY_LOVE : CANDY_OK) : (loved ? GIFT_LOVE : GIFT_OK);
+  const gain = n.pet ? (ju ? PET_JUICE_GAIN : cd ? PET_CANDY_GAIN : PET_FRUIT_GAIN) : fl ? FLOWER_GIFT : st ? STONE_GIFT : ju ? (loved ? JUICE_LOVE : JUICE_OK) : cd ? (loved ? CANDY_LOVE : CANDY_OK) : (loved ? GIFT_LOVE : GIFT_OK);
   if (loved) save.likesKnown[id] = fav;
   const lv = addAffection(id, gain); gainText(gain); sfx(loved || n.pet ? 1000 : 700, .2, 'triangle');
-  const pre = n.pet ? `${it.icon} 냠냠…!\n` : loved ? `${it.icon} 어, 이거 내가 제일 좋아하는 ${ju ? `${FRUITS[fav].name}가 들어간 주스` : cd ? '과일 맛 솜사탕' : '과일'}${ju ? '잖아' : '이야'}!\n` : fl ? `${it.icon} 어머, 예쁜 ${it.name}이네! 고마워!\n` : `${it.icon} ${it.name}, 고마워!\n`;
+  const pre = n.pet ? `${it.icon} 냠냠…!\n` : loved ? `${it.icon} 어, 이거 내가 제일 좋아하는 ${ju ? `${FRUITS[fav].name}가 들어간 주스` : cd ? '과일 맛 솜사탕' : '과일'}${ju ? '잖아' : '이야'}!\n` : fl ? `${it.icon} 어머, 예쁜 ${it.name}이네! 고마워!\n` : st ? `${it.icon} 오, 동글동글한 돌멩이네! 고마워!\n` : `${it.icon} ${it.name}, 고마워!\n`;
   say(id, n.name, pre + (loved || n.pet ? n.love : n.ok), null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
 }
 function petPat() {
@@ -1171,8 +1233,17 @@ function workbench() {
     { label: '🍥 과일 맛 솜사탕 (솜사탕 + 과일)', fn: () => candyMenu() },
     { label: '💧 과일즙 (과일 1개)', fn: () => extractMenu() },
     { label: '🧃 과일 주스 (과일즙 2개)', fn: () => juiceMenu() },
+    { label: `🪨 인공 바위 (돌멩이 ${count('stone')}/${STONES_PER_ROCK}개)`, fn: () => craftRock() },
     { label: '그만두기', fn: () => menu(false), cls: 'next' },
   ]);
+}
+function craftRock() {
+  const id = dlg.npcId, n = NPCS[id], back = () => workbench();
+  if (count('stone') < STONES_PER_ROCK) return say(id, n.name, `돌멩이가 ${STONES_PER_ROCK}개 필요해요. 지금은 ${count('stone')}개네요. 바위 근처를 살펴보면 떨어져 있을 거예요.`, null, back);
+  if (count('rock') >= FRUIT_MAX) return say(id, n.name, '인공 바위는 더 들 수 없을 만큼 많은데요…', null, back);
+  save.inventory.stone = count('stone') - STONES_PER_ROCK; save.inventory.rock = count('rock') + 1;
+  persist(); updateHud(); sfx(500, .25, 'triangle'); toast('🪨 인공 바위가 완성됐어요! 가방에서 설치할 수 있어요');
+  say(id, n.name, '……완성. 흩어진 조각들이 다시 하나의 바위가 됐어요. 마음에 드는 곳에 놓아 보세요.', null, back);
 }
 function candyMenu() {
   const id = dlg.npcId, n = NPCS[id];
@@ -1533,5 +1604,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { buildRegion, placeRock, pickupRock, gatherStone, stoneReady, puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();
