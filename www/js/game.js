@@ -258,6 +258,7 @@ addEventListener('keydown', e => {
   if (concert) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) { if (!e.repeat) concertWave(); } else if (e.code === 'Escape' && concert.phase !== 'end') { concert.phase = 'end'; leaveConcert(); } e.preventDefault(); return; }
   if (narrationOpen()) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) closeNarration(); e.preventDefault(); return; }
   if (monteOpen()) { if (e.code === 'Escape') closeMonte(); else if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) montePick(+e.code.slice(-1) - 1); e.preventDefault(); return; }
+  if (puzzleOpen()) { if (!e.repeat) { if (e.code === 'Escape') closePuzzle(); else if (['Space', 'Enter', 'KeyE'].includes(e.code)) puzzleGo(); else if (/^Digit[1-4]$/.test(e.code)) puzzleAnswer(+e.code.slice(5) - 1); } e.preventDefault(); return; }
   if (shopOpen()) { if (e.code === 'Escape') closeShop(); e.preventDefault(); return; }
   if (!$('timeslip').classList.contains('hidden')) { if (e.code === 'Escape' || e.code === 'KeyT') closeSlip(); e.preventDefault(); return; }
   if (dialogOpen()) {
@@ -1206,13 +1207,80 @@ function juiceMenu(first) {
   ]);
 }
 function craftJuice(a, b) {
-  const id = dlg.npcId, n = NPCS[id], k = juiceKey(a, b), back = () => workbench();
-  if (count(k) >= FRUIT_MAX) return say(id, n.name, '이 주스는 더 들 수 없을 만큼 많은데요…', null, back);
+  const id = dlg.npcId, n = NPCS[id], k = juiceKey(a, b);
+  if (count(k) >= FRUIT_MAX) return say(id, n.name, '이 주스는 더 들 수 없을 만큼 많은데요…', null, () => workbench());
+  // 재료 소모와 주스 완성은 퍼즐 전에 확정·저장 (새로고침으로 퍼즐을 다시 시도하는 것 방지). 퍼즐은 과일즙을 돌려받는 보너스
   for (const f of [a, b]) save.inventory['ext_' + f] = count('ext_' + f) - 1;
   save.inventory[k] = count(k) + 1;
-  persist(); updateHud(); sfx(1200, .25, 'triangle'); toast(`${JUICES[k].icon} ${JUICES[k].name}가 완성됐어요!`);
-  say(id, n.name, a === b ? `……완성. 진한 ${JUICES[k].name}예요. 같은 것끼리 만나도 새로운 게 태어나죠.` : `……완성. ${JUICES[k].name}예요. 두 본질이 하나가 됐어요. 신비롭죠?`, null, back);
+  persist(); updateHud(); openPuzzle(a, b);
 }
+// ---------- 두뇌 퍼즐 (주스 제작 보너스) ----------
+let pz = null;
+const puzzleOpen = () => !!pz;
+const rnd = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+const shuffled = arr => { const r = [...arr]; for (let i = r.length - 1; i > 0; i--) { const j = rnd(0, i); [r[i], r[j]] = [r[j], r[i]]; } return r; };
+const numOpts = ans => { const s = new Set([ans]); while (s.size < 4) { const v = ans + rnd(1, 4) * (Math.random() < .5 ? -1 : 1); if (v > 0) s.add(v); } return shuffled([...s]); };
+const PUZZLES = {
+  calc() {          // 과일마다 숨은 숫자를 찾아 계산
+    const [x, y] = shuffled(FRUIT_ORDER).map(f => FRUITS[f].icon), a = rnd(2, 9), b = rnd(1, 9), ans = a + b * 2;
+    return { ask: '과일에 숨은 숫자를 찾아 계산해 보세요.', q: `${x} + ${x} = ${a * 2}\n${x} + ${y} = ${a + b}\n${x} + ${y} + ${y} = ?`, ans, opts: numOpts(ans) };
+  },
+  seq() {           // 숫자 규칙
+    const s = rnd(1, 6), d = rnd(2, 6), v = [s], t = rnd(0, 2);
+    for (let i = 1; i < 6; i++) v.push(t === 0 ? v[i - 1] + d : t === 1 ? v[i - 1] + i : i % 2 ? v[i - 1] + d + 1 : v[i - 1] - 1);
+    return { ask: '규칙을 찾아 다음에 올 숫자를 골라 보세요.', q: v.slice(0, 5).join(', ') + ', ?', ans: v[5], opts: numOpts(v[5]) };
+  },
+  pattern() {       // 과일 순서 반복
+    const ic = FRUIT_ORDER.map(f => FRUITS[f].icon), [a, b, c, d] = shuffled(ic), p = [[a, b, c], [a, a, b], [a, b, b, c], [a, b, c, d]][rnd(0, 3)], len = p.length * 2 + rnd(0, p.length - 1);
+    return { ask: '순서를 잘 보고 다음에 올 과일을 골라 보세요.', q: Array.from({ length: len }, (_, i) => p[i % p.length]).join(' ') + ' ❓', ans: p[len % p.length], opts: shuffled(ic) };
+  },
+  count() {         // 개수 세기
+    const [t, ...o] = shuffled(FRUIT_ORDER).map(f => FRUITS[f].icon), ans = rnd(5, 9), all = shuffled([...Array(ans).fill(t), ...Array.from({ length: 24 - ans }, () => o[rnd(0, 2)])]);
+    return { ask: `${t}는 모두 몇 개일까요?`, q: [0, 8, 16].map(i => all.slice(i, i + 8).join(' ')).join('\n'), ans, opts: numOpts(ans) };
+  },
+};
+function openPuzzle(a, b) {
+  pz = { a, b, phase: 'ready', timer: 0, end: 0, won: false, back: null };
+  $('dialog').classList.add('hidden'); $('puzzle').classList.remove('hidden');
+  $('pz-say').textContent = `주스가 섞이는 동안 퍼즐 하나 어때요? ${PUZZLE_SEC}초 안에 맞히면 과일즙 하나를 돌려드릴게요.`;
+  $('pz-q').textContent = '🧃'; $('pz-opts').innerHTML = ''; $('pz-bar').className = ''; $('pz-bar').firstElementChild.style.width = '100%';
+  $('pz-go').textContent = '시작'; $('pz-go').classList.remove('hidden'); $('pz-skip').classList.remove('hidden');
+}
+function puzzleGo() {         // 시작 버튼 / 결과 확인 버튼
+  if (!pz) return;
+  if (pz.phase === 'result') return closePuzzle();
+  if (pz.phase !== 'ready') return;
+  const kinds = Object.keys(PUZZLES); Object.assign(pz, PUZZLES[kinds[rnd(0, kinds.length - 1)]](), { phase: 'play', end: performance.now() + PUZZLE_SEC * 1000 });
+  $('pz-say').textContent = pz.ask; $('pz-q').textContent = pz.q; $('pz-go').classList.add('hidden'); $('pz-skip').classList.add('hidden');
+  $('pz-opts').innerHTML = pz.opts.map((o, i) => `<button data-i="${i}"><small>${i + 1}</small>${o}</button>`).join('');
+  pz.timer = setInterval(() => {
+    const left = Math.max(0, pz.end - performance.now()) / 1000;
+    $('pz-bar').firstElementChild.style.width = `${left / PUZZLE_SEC * 100}%`; $('pz-bar').classList.toggle('low', left < 5);
+    if (left <= 0) puzzleAnswer(-1);
+  }, 100);
+}
+function puzzleAnswer(i) {    // i = -1: 시간 초과
+  if (!pz || pz.phase !== 'play' || i >= pz.opts.length) return;
+  if (performance.now() >= pz.end) i = -1;      // 탭이 멈춰 있던 동안 시간이 지난 경우도 시간 초과
+  clearInterval(pz.timer); pz.phase = 'result'; pz.won = i >= 0 && pz.opts[i] === pz.ans;
+  [...$('pz-opts').children].forEach((el, k) => { el.disabled = true; if (pz.opts[k] === pz.ans) el.classList.add('right'); else if (k === i) el.classList.add('wrong'); });
+  if (pz.won) {
+    pz.back = Math.random() < .5 ? pz.a : pz.b; const k = 'ext_' + pz.back;
+    save.inventory[k] = Math.min(FRUIT_MAX, count(k) + 1); persist(); updateHud(); sfx(1200, .25, 'triangle');
+    $('pz-say').textContent = `정답이에요! ${EXTRACTS[k].icon} ${EXTRACTS[k].name} 1개를 돌려받았어요.`;
+  } else { sfx(260, .25, 'sawtooth'); $('pz-say').textContent = `${i < 0 ? '시간이 다 됐어요…' : '아쉬워요…'} 정답은 ${pz.ans}! 그래도 주스는 완성됐어요.`; }
+  $('pz-go').textContent = '확인'; $('pz-go').classList.remove('hidden');
+}
+function closePuzzle() {      // 풀이 중에는 닫을 수 없음
+  if (!pz || pz.phase === 'play') return;
+  const { a, b, won, phase } = pz, id = dlg.npcId, n = NPCS[id], j = JUICES[juiceKey(a, b)];
+  pz = null; $('puzzle').classList.add('hidden'); $('dialog').classList.remove('hidden');
+  sfx(1200, .25, 'triangle'); toast(`${j.icon} ${j.name}가 완성됐어요!`);
+  const done = a === b ? `……완성. 진한 ${j.name}예요. 같은 것끼리 만나도 새로운 게 태어나죠.` : `……완성. ${j.name}예요. 두 본질이 하나가 됐어요. 신비롭죠?`;
+  say(id, n.name, (won ? '훌륭해요, 수수께끼를 푸는 눈빛이 반짝였어요.\n' : phase === 'result' ? '괜찮아요. 풀리지 않는 수수께끼도 아름답거든요.\n' : '') + done, null, () => workbench());
+}
+$('pz-go').onclick = puzzleGo; $('pz-skip').onclick = closePuzzle;
+$('pz-opts').addEventListener('click', e => { const x = e.target.closest('[data-i]'); if (x) puzzleAnswer(+x.dataset.i); });
 function craftCandy(f) {
   const id = dlg.npcId, n = NPCS[id], k = 'candy_' + f, back = () => candyMenu();
   if (count('candy') < 1) return say(id, n.name, '솜사탕이 없네요. 촌장님 상점에서 사 오세요.', null, back);
@@ -1465,5 +1533,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();

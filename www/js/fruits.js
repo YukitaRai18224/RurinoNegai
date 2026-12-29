@@ -56,7 +56,8 @@ const SIT_TIME_MUL = 4;                                          // 바위에 �
 // ---------- 과일즙 · 과일 주스 (리사의 작업대) ----------
 // 과일 1개 → 그 과일의 즙 1개(재료).  과일즙 2개(같은 과일끼리도 가능) → 과일 주스 1잔.
 // 주스는 마시면 들어간 과일의 효과가 JUICE_BUFF_SEC 동안, 선물하면 선호 과일이 들어간 경우 JUICE_LOVE / 아니면 JUICE_OK (콩콩이는 PET_JUICE_GAIN)
-const JUICE_BUFF_SEC = 120, JUICE_LOVE = 12, JUICE_OK = 8, PET_JUICE_GAIN = 8;
+const JUICE_BUFF_SEC = 80, JUICE_LOVE = 12, JUICE_OK = 8, PET_JUICE_GAIN = 8;
+const PUZZLE_SEC = 15;                           // 주스를 만들 때 나오는 두뇌 퍼즐의 제한 시간(초). 성공하면 사용한 과일즙 2개 중 1개(무작위)를 돌려받음
 const EXTRACTS = {}, JUICES = {};                // 인벤토리 키: 'ext_<과일>', 'juice_<과일>_<과일>' (FRUIT_ORDER 순)
 for (const a of FRUIT_ORDER) EXTRACTS['ext_' + a] = { name: `${FRUITS[a].name}즙`, icon: '💧' + FRUITS[a].icon, fruit: a };
 FRUIT_ORDER.forEach((a, i) => FRUIT_ORDER.slice(i).forEach(b => {
