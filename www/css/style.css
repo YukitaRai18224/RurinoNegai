@@ -114,3 +114,6 @@ body.concerting #hud, body.concerting #interact-hint, body.concerting #banner { 
 .mcard.win .mfront { box-shadow: 0 0 18px 4px #ffe36b; }
 .mbtns { display: flex; gap: 10px; justify-content: center; }
 #monte button { border: 0; border-radius: 10px; padding: 9px 16px; background: #8e8ee6; color: #fff; font-weight: 700; cursor: pointer; } #monte button:disabled { opacity: .45; cursor: default; } #monte #monte-close { background: #777; }
+
+#btn-sky { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); z-index: 6; border: 0; border-radius: 22px; padding: 10px 20px; font-size: 15px; font-weight: 700; background: rgba(40,60,140,.9); color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.4); cursor: pointer; }
+#btn-sky.hidden { display: none; }

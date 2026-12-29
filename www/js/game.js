@@ -413,7 +413,7 @@ function update(dt) {
   updateParticles(dt);
   if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden') || !$('timeslip').classList.contains('hidden') || monteOpen()) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
   advanceTime(dt); updatePet(dt);
-  if (sit) { advanceTime(dt * SIT_TIME_MUL); if (keys.up || keys.down || keys.left || keys.right) standUp(); else { updateNearNpc(); return; } }
+  if (sit) { advanceTime(dt * SIT_TIME_MUL); if (gaze) updateBirds(dt); if (keys.up || keys.down || keys.left || keys.right) standUp(); else { updateNearNpc(); return; } }
   let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
   if (dx || dy) {
     const l = Math.hypot(dx, dy); dx /= l; dy /= l; player.face = [dx, dy]; player.walk += dt * 10;
@@ -506,6 +506,7 @@ function renderSlip() {
   function fillDays() { const n = MONTHS.find(m => m[0] === +mSel.value)[1], keep = +dSel.value || 1; dSel.innerHTML = ''; for (let d = 1; d <= n; d++) dSel.add(new Option(`${d}일`, d)); dSel.value = Math.min(keep, n); }
   $('slip-go').onclick = () => slipTo(gtOfDate(save.gt, +mSel.value, +dSel.value), `${mSel.value}월 ${dSel.value}일로`);
 }
+$('btn-sky').addEventListener('pointerdown', e => { e.preventDefault(); toggleGaze(); });
 $('hud-time').onclick = openSlip; $('slip-close').onclick = closeSlip;
 function pickOf(a) { return a[Math.floor(Math.random() * a.length)]; }
 function updateParticles(dt) {
@@ -590,6 +591,7 @@ function render() {
   ctx.save(); ctx.scale(1, 1);
   drawParticles(); drawSeasonFx();
   ctx.restore();
+  if (gaze) drawSky();
   if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${fade})`; ctx.fillRect(0, 0, W, H); }
 }
 
@@ -671,7 +673,8 @@ function updateNearNpc() {
     if (d < fd) { fd = d; bf = { f, i }; }
   });
   nearPet = false; nearFlower = null; nearRock = null;
-  if (sit) { nearNpc = null; nearFruit = null; $('interact-hint').textContent = '🪨 Space / E / 이동 : 일어나기'; $('interact-hint').classList.remove('hidden'); $('btn-act').classList.add('near'); return; }
+  $('btn-sky').classList.toggle('hidden', !sit); $('btn-sky').textContent = gaze ? '👀 그만 보기' : '☁️ 하늘 바라보기';
+  if (sit) { nearNpc = null; nearFruit = null; $('interact-hint').textContent = gaze ? '👀 Space / E : 그만 보기 · 이동 : 일어나기' : '🪨 Space / E / 이동 : 일어나기'; $('interact-hint').classList.remove('hidden'); $('btn-act').classList.add('near'); return; }
   nearFruit = bf && (!best || fd < bd) ? bf : null;     // NPC와 나무가 둘 다 가까우면 더 가까운 쪽
   if (nearFruit) nearNpc = null;
   if (!nearNpc && !nearFruit) {
@@ -693,7 +696,7 @@ function updateNearNpc() {
 canvas.addEventListener('pointerdown', () => { if (concert) concertWave(); });
 function tryInteract() {
   if (paused || narrationOpen() || dialogOpen()) return;
-  if (sit) return standUp();
+  if (sit) { if (gaze) { gaze = false; updateNearNpc(); return; } return standUp(); }
   if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i); else if (nearFlower) gatherFlower(nearFlower.i); else if (nearRock) sitRock(nearRock); else if (nearPet) startTalk('kongkong');
 }
 
@@ -712,7 +715,84 @@ function sitRock(s) {
   sit = { s, back: [player.x, player.y] }; player.x = (s.x + 0.5) * TILE; player.y = (s.y + 0.5) * TILE - 12;
   for (const k in keys) keys[k] = false; toast('🪨 바위에 앉았어요. 쉬는 동안 시간이 빨리 흘러요 (이동하거나 Space로 일어나기)'); sfx(420, .12, 'sine'); updateNearNpc();
 }
-function standUp() { if (!sit) return; player.x = sit.back[0]; player.y = sit.back[1]; sit = null; updateNearNpc(); }
+function standUp() { if (!sit) return; gaze = false; player.x = sit.back[0]; player.y = sit.back[1]; sit = null; updateNearNpc(); }
+// ---------- 하늘 바라보기 ----------
+function toggleGaze() {
+  if (!sit) return; gaze = !gaze;
+  if (gaze) { birds = Array.from({ length: map.def.ambient === 'rain' ? 4 : SKY_BIRD_COUNT }, (_, i) => newBird(true, i)); sfx(600, .15, 'sine'); }
+  updateNearNpc();
+}
+function newBird(init, i) { const dir = Math.random() < .75 ? 1 : -1; return { x: init ? Math.random() : (dir > 0 ? -.1 : 1.1), y: .12 + Math.random() * .45, v: (.04 + Math.random() * .05) * dir, ph: Math.random() * 6, sz: .6 + Math.random() * .7, dy: (Math.random() - .5) * .01 }; }
+function updateBirds(dt) { for (const b of birds) { b.x += b.v * dt; b.y += Math.sin(time * .8 + b.ph) * b.dy * dt * 4; if (b.x < -.15 || b.x > 1.15) Object.assign(b, newBird(false)); } }
+const mixC = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const hexC = s => [1, 3, 5].map(i => parseInt(s.substr(i, 2), 16));
+function drawSky() {
+  const z = canvas.dpr, W = canvas.width, H = canvas.height, h = cal.minute / 60, n = Math.min(1, nightAlpha(h) / 0.45), rainy = map.def.ambient === 'rain';
+  const tw = Math.max(0, 1 - Math.abs(h - 6) / 1.4, 1 - Math.abs(h - 19) / 1.4);
+  let top = mixC(hexC(rainy ? '#6f808f' : '#4fa8ff'), hexC('#050a24'), n), bot = mixC(hexC(rainy ? '#aab6c0' : '#c6e9ff'), hexC('#1b2456'), n);
+  top = mixC(top, hexC('#4a5a9a'), tw * .8); bot = mixC(bot, hexC('#ff9a6a'), tw * .85);
+  const gr = ctx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, `rgb(${top})`); gr.addColorStop(1, `rgb(${bot})`); ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const day = n < .5;
+  // 별 (밤·새벽·노을)
+  if (n > .08) {
+    const sr = mulberry32(777), night = (h >= 18 ? h - 18 : h + 6) / 12, ang = (night - .5) * .5, ca = Math.cos(ang), sa = Math.sin(ang), px = W / 2, py = H * .2, u = H * .34;
+    const rot = (x, y) => [px + x * ca - y * sa, py + x * sa + y * ca];
+    for (let i = 0; i < 240; i++) {
+      const x = (sr() * 2 - 1) * W * .8, y = (sr() * 1.25 - .15) * H, r = sr() * 1.6 + .5, ph = sr() * 6, [sx, sy] = rot(x, y);
+      if (sx < -10 || sx > W + 10 || sy > H + 10) continue;
+      ctx.globalAlpha = Math.min(1, n * (.55 + .45 * Math.sin(time * 1.6 + ph))); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx, sy, r * z, 0, 7); ctx.fill();
+    }
+    // 별자리
+    if (n > .3) {
+      const season = SEASONS[cal.season].id, list = [...CONSTELLATIONS.always, CONSTELLATIONS[season]];
+      ctx.globalAlpha = Math.min(1, (n - .3) * 1.6);
+      for (const c of list) {
+        const P = c.pts.map(([x, y]) => rot(x * u, y * u));
+        ctx.strokeStyle = 'rgba(150,190,255,.7)'; ctx.lineWidth = 2 * z; ctx.beginPath(); c.edges.forEach(([a, b]) => { ctx.moveTo(P[a][0], P[a][1]); ctx.lineTo(P[b][0], P[b][1]); }); ctx.stroke();
+        P.forEach(([x, y], i) => { ctx.fillStyle = '#fff6c8'; ctx.beginPath(); ctx.arc(x, y, (4 + (i % 3)) * z, 0, 7); ctx.fill(); });
+        const cx = P.reduce((s, p) => s + p[0], 0) / P.length, cy = Math.max(...P.map(p => p[1])) + 22 * z;
+        ctx.font = `700 ${15 * z}px "Noto Sans KR","Malgun Gothic",sans-serif`; ctx.fillStyle = 'rgba(200,225,255,.95)'; ctx.fillText(c.name, cx, cy);
+      }
+    }
+    // 별똥별
+    const cyc = (time % 9) / 9; if (cyc < .12) { const q = cyc / .12; ctx.globalAlpha = (1 - q) * n; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3 * z; ctx.beginPath(); const x0 = W * (.2 + .5 * ((Math.floor(time / 9) * .37) % 1)), y0 = H * .12; ctx.moveTo(x0 + q * W * .25, y0 + q * H * .25); ctx.lineTo(x0 + q * W * .25 - 70 * z, y0 + q * H * .25 - 40 * z); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  }
+  // 달 / 해
+  const arc = p => [W * (.1 + .8 * p), H * (.78 - .6 * Math.sin(Math.PI * p))];
+  if (n > .3) {
+    const q = Math.min(1, Math.max(0, (h >= 18 ? h - 18 : h + 6) / 12)), [mx, my] = arc(q), R = 38 * z, ph = ((cal.dayIndex % 30) / 30), f = (1 - Math.cos(ph * 6.283)) / 2;
+    ctx.globalAlpha = Math.min(1, (n - .3) * 2); const mg = ctx.createRadialGradient(mx, my, R * .8, mx, my, R * 3); mg.addColorStop(0, 'rgba(255,245,200,.35)'); mg.addColorStop(1, 'rgba(255,245,200,0)'); ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(mx, my, R * 3, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff4c8'; ctx.beginPath(); ctx.arc(mx, my, R, 0, 7); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(mx, my, R, 0, 7); ctx.clip(); ctx.fillStyle = 'rgba(8,14,44,.93)'; ctx.beginPath(); ctx.arc(mx + R * 2 * f * (ph < .5 ? -1 : 1), my, R, 0, 7); ctx.fill(); ctx.restore(); ctx.globalAlpha = 1;
+  }
+  if (n < .75) {
+    const p = Math.min(1, Math.max(0, (h - 6) / 12)), [sx, sy] = arc(p), R = 44 * z; ctx.globalAlpha = 1 - n / .75;
+    const sg = ctx.createRadialGradient(sx, sy, R * .5, sx, sy, R * 3.5); sg.addColorStop(0, 'rgba(255,240,170,.65)'); sg.addColorStop(1, 'rgba(255,240,170,0)'); ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, R * 3.5, 0, 7); ctx.fill();
+    ctx.fillStyle = tw > .3 ? '#ffb070' : '#fff3a0'; ctx.beginPath(); ctx.arc(sx, sy, R, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+  }
+  // 구름
+  const cr = mulberry32(31);
+  for (let i = 0; i < (rainy ? 9 : 6); i++) {
+    const sp = .006 + cr() * .01, x = (((cr() + time * sp) % 1.4) - .2) * W, y = H * (.12 + cr() * .5), s = (.6 + cr()) * z * 45;
+    ctx.globalAlpha = rainy ? .85 : (day ? .9 : .16); ctx.fillStyle = rainy ? '#7d8a96' : day ? '#ffffff' : '#9fb0d8';
+    [[0, 0, 1], [-.9, .25, .75], [.9, .2, .8], [.3, -.35, .8], [-.4, -.2, .7]].forEach(([ox, oy, r]) => { ctx.beginPath(); ctx.arc(x + ox * s, y + oy * s, r * s * .75, 0, 7); ctx.fill(); });
+  }
+  ctx.globalAlpha = 1;
+  // 새 (낮·노을)
+  if (n < .6) for (const b of birds) {
+    const x = b.x * W, y = b.y * H, s = 16 * z * b.sz, wing = Math.sin(time * 9 + b.ph) * s * .55, dirn = Math.sign(b.v) || 1;
+    ctx.globalAlpha = 1 - n / .6; ctx.strokeStyle = tw > .3 ? '#3a2438' : '#2a3040'; ctx.lineWidth = 2.4 * z; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x - s, y - wing * dirn * 0 + wing); ctx.quadraticCurveTo(x - s * .45, y - wing - s * .1, x, y); ctx.quadraticCurveTo(x + s * .45, y - wing - s * .1, x + s, y + wing); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  // 안내
+  ctx.font = `700 ${16 * z}px "Noto Sans KR","Malgun Gothic",sans-serif`; ctx.lineWidth = 4 * z; ctx.strokeStyle = 'rgba(0,0,30,.55)';
+  const msg = n > .5 ? `🌙 ${cal.month}월 ${cal.day}일 밤하늘 · 오늘의 달: ${['삭', '초승달', '상현달', '보름달 가까이', '보름달', '하현달 가까이', '하현달', '그믐달'][Math.floor(((cal.dayIndex % 30) / 30) * 8) % 8]}` : (rainy ? '☁️ 비구름 사이로 새들이 오가요' : '🐦 새들이 하늘을 날아다녀요');
+  ctx.strokeText(msg, W / 2, 34 * z + 40 * z); ctx.fillStyle = '#fff'; ctx.fillText(msg, W / 2, 34 * z + 40 * z);
+  ctx.restore();
+}
 function drawFlowerSpot(f, i) {
   const x = (f.x + 0.5) * TILE, y = (f.y + 0.5) * TILE + 8, ready = flowerReady(i);
   if (!ready) { ctx.globalAlpha = .7; ctx.drawImage(emojiSprite('🌱'), x - TILE * .22, y - TILE * .4, TILE * .44, TILE * .44); ctx.globalAlpha = 1; return; }
@@ -728,7 +808,7 @@ function drawRock(r) {
 }
 
 // ---------- 과일 채집 / 가방 / 버프 ----------
-let nearFruit = null, nearPet = false, nearFlower = null, nearRock = null, sit = null;
+let nearFruit = null, nearPet = false, nearFlower = null, nearRock = null, sit = null, gaze = false, birds = [];
 const pet = { x: 0, y: 0, reg: null, flip: false, moving: false };
 function updatePet(dt) {
   if (pet.reg !== region) { pet.reg = region; pet.x = player.x; pet.y = player.y + 20; }
@@ -1256,5 +1336,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();
