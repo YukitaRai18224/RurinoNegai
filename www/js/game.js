@@ -906,11 +906,20 @@ function eatFruit(f) {
   save.inventory[f] = count(f) - 1; buffs[f] = time + BUFF_SEC; persist(); updateHud();
   toast(`${FRUITS[f].icon} 냠냠! ${FRUITS[f].name}을(를) 먹었어요 — ${FRUITS[f].buff} (${BUFF_SEC}초)`); sfx(1040, .2, 'triangle');
 }
+function drinkJuice(k) {
+  if (count(k) <= 0) return;
+  const j = JUICES[k];
+  save.inventory[k] = count(k) - 1; j.fruits.forEach(f => { buffs[f] = Math.max(buffs[f] || 0, time + JUICE_BUFF_SEC); });
+  persist(); updateHud(); sfx(1040, .2, 'triangle');
+  toast(`${j.icon} 꿀꺽꿀꺽! ${j.name}를 마셨어요 — ${j.fruits.map(f => FRUITS[f].buff).join(' + ')} (${JUICE_BUFF_SEC}초)`);
+}
 function renderInv() {
   $('hud-fruit').textContent = FRUIT_ORDER.map(f => `${FRUITS[f].icon}${count(f)}`).join(' ');
   $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('') +
     FLOWER_ORDER.filter(s => count('flower_' + s) > 0).map(s => `<li><span class="ic">${FLOWERS[s].icon}</span><span class="nm">${FLOWERS[s].name} × ${count('flower_' + s)}<small>길에서 딴 꽃 · 선물하거나 팔 수 있어요</small></span><button disabled>선물/판매</button></li>`).join('') +
     CANDY_ORDER.filter(k => k === 'candy' || count(k) > 0).map(k => `<li><span class="ic">${CANDIES[k].icon}</span><span class="nm">${CANDIES[k].name} × ${count(k)}<small>${CANDIES[k].desc}</small></span><button disabled>선물용</button></li>`).join('') +
+    EXTRACT_ORDER.filter(k => count(k) > 0).map(k => `<li><span class="ic">${EXTRACTS[k].icon}</span><span class="nm">${EXTRACTS[k].name} × ${count(k)}<small>리사의 작업대에서 과일즙 2개로 주스를 만들 수 있어요</small></span><button disabled>재료</button></li>`).join('') +
+    JUICE_ORDER.filter(k => count(k) > 0).map(k => `<li><span class="ic">${JUICES[k].icon}</span><span class="nm">${JUICES[k].name} × ${count(k)}<small>마시면(${JUICE_BUFF_SEC}초): ${JUICES[k].fruits.map(f => FRUITS[f].buff).join(' + ')}</small></span><button data-drink="${k}">마시기</button></li>`).join('') +
     ITEM_ORDER.map(k => `<li><span class="ic">${ITEMS[k].icon}</span><span class="nm">${ITEMS[k].name} × ${count(k)}<small>${ITEMS[k].desc}</small></span><button data-use="${k}" ${count(k) ? '' : 'disabled'}>사용</button></li>`).join('') + wardrobeHtml();
 }
 // ---------- 옷장 (루리의 의상·장식) ----------
@@ -942,8 +951,8 @@ function useItem(k) {
   toast(`${ITEMS[k].icon} ${ITEMS[k].name}을(를) 사용했어요 — ${ITEMS[k].desc}`);
 }
 $('inv-list').addEventListener('click', e => {
-  const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]'), w = e.target.closest('[data-wear]');
-  if (b) eatFruit(b.dataset.eat); else if (u) useItem(u.dataset.use); else if (w) toggleWear(w.dataset.wear);
+  const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]'), w = e.target.closest('[data-wear]'), dr = e.target.closest('[data-drink]');
+  if (b) eatFruit(b.dataset.eat); else if (u) useItem(u.dataset.use); else if (w) toggleWear(w.dataset.wear); else if (dr) drinkJuice(dr.dataset.drink);
 });
 function toggleInv(force) {
   const open = force !== undefined ? force : $('inv').classList.contains('hidden');
@@ -1126,7 +1135,7 @@ $('shop-close').onclick = closeShop;
 function giftLeft(id) { const g = save.gifts[id]; return !g || g.d !== today() ? GIFT_DAILY_LIMIT : Math.max(0, GIFT_DAILY_LIMIT - g.n); }
 function giftMenu() {
   const id = dlg.npcId, n = NPCS[id], isPet = !!n.pet;
-  const snacks = [...FRUIT_ORDER.filter(f => count(f) > 0).map(f => [f, `${FRUITS[f].icon} ${FRUITS[f].name}`]), ...CANDY_ORDER.filter(k => count(k) > 0).map(k => [k, `${CANDIES[k].icon} ${CANDIES[k].name}`]), ...Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => [k, `${FLOWER_ITEMS[k].icon} ${FLOWER_ITEMS[k].name}`])];
+  const snacks = [...FRUIT_ORDER.filter(f => count(f) > 0).map(f => [f, `${FRUITS[f].icon} ${FRUITS[f].name}`]), ...CANDY_ORDER.filter(k => count(k) > 0).map(k => [k, `${CANDIES[k].icon} ${CANDIES[k].name}`]), ...JUICE_ORDER.filter(k => count(k) > 0).map(k => [k, `${JUICES[k].icon} ${JUICES[k].name}`]), ...Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => [k, `${FLOWER_ITEMS[k].icon} ${FLOWER_ITEMS[k].name}`])];
   if (!snacks.length) return say('ruri', '루리', isPet ? '(콩콩이에게 줄 간식이 없네… 과일을 따거나 솜사탕을 사 와야겠다!)' : '(선물할 게 없네… 과일을 따거나 촌장 상점에서 솜사탕을 사 와야겠다!)', null, () => menu(false));
   say('ruri', '루리', isPet ? '콩콩이에게 뭘 줄까?' : '어떤 걸 선물할까?', [
     ...snacks.map(([k, label]) => ({ label: `${label} (${count(k)})`, fn: () => giveFruit(k) })),
@@ -1135,16 +1144,17 @@ function giftMenu() {
 }
 // 과일·솜사탕 선물 (NPC: 과일 GIFT_LOVE/OK, 솜사탕 CANDY_LOVE/OK · 콩콩이: 과일 PET_FRUIT_GAIN, 솜사탕은 맛 무관 PET_CANDY_GAIN)
 function giveFruit(k) {
-  const id = dlg.npcId, n = NPCS[id], cd = CANDIES[k], fl = FLOWER_ITEMS[k], it = cd || fl || FRUITS[k], fav = cd ? cd.flavor : fl ? null : k;
+  const id = dlg.npcId, n = NPCS[id], cd = CANDIES[k], fl = FLOWER_ITEMS[k], ju = JUICES[k], it = cd || fl || ju || FRUITS[k];
+  const fav = ju ? ju.fruits.find(f => f === FAVORITE_FRUIT[id]) : cd ? cd.flavor : fl ? null : k;
   if (giftLeft(id) <= 0)      // 한도 초과: 간식은 소모하지 않음
     return say(id, n.name, n.pet ? '콩… (배가 불러서 더 못 먹겠다는 듯 고개를 젓는다)' : `${it.icon} 마음은 정말 고마워. 그런데 오늘은 이미 충분히 받았어. 아껴 뒀다가 내일 줘!`, null, () => menu(false));
   save.inventory[k] = count(k) - 1;
   const g = save.gifts[id]; save.gifts[id] = g && g.d === today() ? { d: g.d, n: g.n + 1 } : { d: today(), n: 1 };
   const loved = !n.pet && !!fav && FAVORITE_FRUIT[id] === fav;
-  const gain = n.pet ? (cd ? PET_CANDY_GAIN : PET_FRUIT_GAIN) : fl ? FLOWER_GIFT : cd ? (loved ? CANDY_LOVE : CANDY_OK) : (loved ? GIFT_LOVE : GIFT_OK);
+  const gain = n.pet ? (ju ? PET_JUICE_GAIN : cd ? PET_CANDY_GAIN : PET_FRUIT_GAIN) : fl ? FLOWER_GIFT : ju ? (loved ? JUICE_LOVE : JUICE_OK) : cd ? (loved ? CANDY_LOVE : CANDY_OK) : (loved ? GIFT_LOVE : GIFT_OK);
   if (loved) save.likesKnown[id] = fav;
   const lv = addAffection(id, gain); gainText(gain); sfx(loved || n.pet ? 1000 : 700, .2, 'triangle');
-  const pre = n.pet ? `${it.icon} 냠냠…!\n` : loved ? `${it.icon} 어, 이거 내가 제일 좋아하는 ${cd ? '과일 맛 솜사탕' : '과일'}이야!\n` : fl ? `${it.icon} 어머, 예쁜 ${it.name}이네! 고마워!\n` : `${it.icon} ${it.name}, 고마워!\n`;
+  const pre = n.pet ? `${it.icon} 냠냠…!\n` : loved ? `${it.icon} 어, 이거 내가 제일 좋아하는 ${ju ? `${FRUITS[fav].name}가 들어간 주스` : cd ? '과일 맛 솜사탕' : '과일'}${ju ? '잖아' : '이야'}!\n` : fl ? `${it.icon} 어머, 예쁜 ${it.name}이네! 고마워!\n` : `${it.icon} ${it.name}, 고마워!\n`;
   say(id, n.name, pre + (loved || n.pet ? n.love : n.ok), null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
 }
 function petPat() {
@@ -1153,22 +1163,64 @@ function petPat() {
   gainText(gain); sfx(820, .12, 'triangle');
   say(id, n.name, n.pat[Math.floor(Math.random() * n.pat.length)] + (gain ? '' : '\n(오늘은 호감도가 더 오르지 않아요. 간식은 줄 수 있어요!)'), null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
 }
-// ---------- 리사의 작업대: 솜사탕 + 과일 → 과일 맛 솜사탕 ----------
+// ---------- 리사의 작업대: 솜사탕 + 과일 → 과일 맛 솜사탕 / 과일 → 과일즙 / 과일즙 × 2 → 과일 주스 ----------
 function workbench() {
   const id = dlg.npcId, n = NPCS[id];
-  say(id, n.name, `내 작업대야. 솜사탕(${count('candy')}개)에 과일을 섞으면 그 과일 맛이 나는 솜사탕이 돼… 신비롭지?`, [
-    ...FRUIT_ORDER.map(f => ({ label: `${FRUITS[f].icon} ${FRUITS[f].name}맛 만들기 (🍥${count('candy')} + ${FRUITS[f].icon}${count(f)})`, fn: () => craftCandy(f) })),
+  say(id, n.name, '제 작업대예요. 재료가 전혀 다른 것으로 바뀌는 순간… 신비롭지 않나요? 뭘 만들어 볼까요?', [
+    { label: '🍥 과일 맛 솜사탕 (솜사탕 + 과일)', fn: () => candyMenu() },
+    { label: '💧 과일즙 (과일 1개)', fn: () => extractMenu() },
+    { label: '🧃 과일 주스 (과일즙 2개)', fn: () => juiceMenu() },
     { label: '그만두기', fn: () => menu(false), cls: 'next' },
   ]);
 }
+function candyMenu() {
+  const id = dlg.npcId, n = NPCS[id];
+  say(id, n.name, `솜사탕(${count('candy')}개)에 과일을 섞으면 그 과일 맛이 나는 솜사탕이 돼요.`, [
+    ...FRUIT_ORDER.map(f => ({ label: `${FRUITS[f].icon} ${FRUITS[f].name}맛 만들기 (🍥${count('candy')} + ${FRUITS[f].icon}${count(f)})`, fn: () => craftCandy(f) })),
+    { label: '뒤로', fn: () => workbench(), cls: 'next' },
+  ]);
+}
+function extractMenu() {
+  const id = dlg.npcId, n = NPCS[id];
+  say(id, n.name, '과일 하나에서 즙 하나. 과일 속에 숨은 본질을 꺼내는 거예요.', [
+    ...FRUIT_ORDER.map(f => ({ label: `${FRUITS[f].icon} ${FRUITS[f].name}즙 짜기 (${FRUITS[f].icon}${count(f)} → 💧${count('ext_' + f)})`, fn: () => craftExtract(f) })),
+    { label: '뒤로', fn: () => workbench(), cls: 'next' },
+  ]);
+}
+function craftExtract(f) {
+  const id = dlg.npcId, n = NPCS[id], k = 'ext_' + f, back = () => extractMenu();
+  if (count(f) < 1) return say(id, n.name, `${FRUITS[f].name}가 없네요. 나무에서 따 오거나 촌장님 상점에서 사 오세요.`, null, back);
+  if (count(k) >= FRUIT_MAX) return say(id, n.name, '이 즙은 더 들 수 없을 만큼 많은데요…', null, back);
+  save.inventory[f] = count(f) - 1; save.inventory[k] = count(k) + 1;
+  persist(); updateHud(); sfx(900, .2, 'triangle'); toast(`${EXTRACTS[k].icon} ${EXTRACTS[k].name} +1`);
+  say(id, n.name, `……한 방울도 흘리지 않았어요. ${EXTRACTS[k].name}이에요. 즙 두 개를 섞으면 주스가 된답니다.`, null, back);
+}
+// 첫 번째 즙 → 두 번째 즙 순서로 고름 (같은 즙 2개도 가능). 고르는 동안에는 소모하지 않음
+function juiceMenu(first) {
+  const id = dlg.npcId, n = NPCS[id], left = f => count('ext_' + f) - (f === first ? 1 : 0);
+  const have = FRUIT_ORDER.filter(f => left(f) > 0), total = FRUIT_ORDER.reduce((s, f) => s + count('ext_' + f), 0);
+  if (total < 2) return say(id, n.name, `과일즙이 두 개는 있어야 해요. 지금은 ${total}개뿐이네요. 먼저 과일로 즙을 짜 볼까요?`, null, () => workbench());
+  say(id, n.name, first ? `${FRUITS[first].name}즙이라… 좋아요. 여기에 무엇을 섞을까요?` : '과일즙 두 개를 조합하는 거예요. 첫 번째 즙을 골라 주세요.', [
+    ...have.map(f => ({ label: `💧${FRUITS[f].icon} ${FRUITS[f].name}즙 (${left(f)})`, fn: () => first ? craftJuice(first, f) : juiceMenu(f) })),
+    { label: '뒤로', fn: () => first ? juiceMenu() : workbench(), cls: 'next' },
+  ]);
+}
+function craftJuice(a, b) {
+  const id = dlg.npcId, n = NPCS[id], k = juiceKey(a, b), back = () => workbench();
+  if (count(k) >= FRUIT_MAX) return say(id, n.name, '이 주스는 더 들 수 없을 만큼 많은데요…', null, back);
+  for (const f of [a, b]) save.inventory['ext_' + f] = count('ext_' + f) - 1;
+  save.inventory[k] = count(k) + 1;
+  persist(); updateHud(); sfx(1200, .25, 'triangle'); toast(`${JUICES[k].icon} ${JUICES[k].name}가 완성됐어요!`);
+  say(id, n.name, a === b ? `……완성. 진한 ${JUICES[k].name}예요. 같은 것끼리 만나도 새로운 게 태어나죠.` : `……완성. ${JUICES[k].name}예요. 두 본질이 하나가 됐어요. 신비롭죠?`, null, back);
+}
 function craftCandy(f) {
-  const id = dlg.npcId, n = NPCS[id], k = 'candy_' + f, back = () => workbench();
-  if (count('candy') < 1) return say(id, n.name, '솜사탕이 없잖아. 촌장의 상점에서 사 와.', null, back);
-  if (count(f) < 1) return say(id, n.name, `${FRUITS[f].name}이(가) 없네. 나무에서 따 오든지 상점에서 사 와.`, null, back);
-  if (count(k) >= FRUIT_MAX) return say(id, n.name, '이 맛은 더 들 수 없을 만큼 많은데…', null, back);
+  const id = dlg.npcId, n = NPCS[id], k = 'candy_' + f, back = () => candyMenu();
+  if (count('candy') < 1) return say(id, n.name, '솜사탕이 없네요. 촌장님 상점에서 사 오세요.', null, back);
+  if (count(f) < 1) return say(id, n.name, `${FRUITS[f].name}가 없네요. 나무에서 따 오거나 촌장님 상점에서 사 오세요.`, null, back);
+  if (count(k) >= FRUIT_MAX) return say(id, n.name, '이 맛은 더 들 수 없을 만큼 많은데요…', null, back);
   save.inventory.candy = count('candy') - 1; save.inventory[f] = count(f) - 1; save.inventory[k] = count(k) + 1;
   persist(); sfx(1200, .25, 'triangle'); toast(`${CANDIES[k].icon} ${CANDIES[k].name}이(가) 완성됐어요!`);
-  say(id, n.name, `……완성. ${CANDIES[k].name}이야. 어때, 연금술 같지?`, null, back);
+  say(id, n.name, `……완성. ${CANDIES[k].name}이에요. 어때요, 연금술 같죠?`, null, back);
 }
 function topic() {
   const id = dlg.npcId, n = NPCS[id];

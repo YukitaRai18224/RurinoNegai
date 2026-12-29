@@ -52,3 +52,15 @@ const FLOWER_SPOTS = { rain: 28 }, FLOWER_SPOTS_DEFAULT = 12;   // 지역별 꽃
 const FLOWER_REGROW_SEC = 240, FLOWER_GIFT = 5;                  // 다시 자라는 시간(현실 초 기준), NPC 선물 호감도 (콩콩이는 PET_FRUIT_GAIN)
 const ROCK_SPOTS = { rain: 10 }, ROCK_SPOTS_DEFAULT = 4;         // 앉을 수 있는 바위(기본 지형의 🪨 바위 외에 추가되는 수)
 const SIT_TIME_MUL = 4;                                          // 바위에 앉아 쉬는 동안 시간이 흐르는 속도 (추가 배수)
+
+// ---------- 과일즙 · 과일 주스 (리사의 작업대) ----------
+// 과일 1개 → 그 과일의 즙 1개(재료).  과일즙 2개(같은 과일끼리도 가능) → 과일 주스 1잔.
+// 주스는 마시면 들어간 과일의 효과가 JUICE_BUFF_SEC 동안, 선물하면 선호 과일이 들어간 경우 JUICE_LOVE / 아니면 JUICE_OK (콩콩이는 PET_JUICE_GAIN)
+const JUICE_BUFF_SEC = 120, JUICE_LOVE = 12, JUICE_OK = 8, PET_JUICE_GAIN = 8;
+const EXTRACTS = {}, JUICES = {};                // 인벤토리 키: 'ext_<과일>', 'juice_<과일>_<과일>' (FRUIT_ORDER 순)
+for (const a of FRUIT_ORDER) EXTRACTS['ext_' + a] = { name: `${FRUITS[a].name}즙`, icon: '💧' + FRUITS[a].icon, fruit: a };
+FRUIT_ORDER.forEach((a, i) => FRUIT_ORDER.slice(i).forEach(b => {
+  JUICES[`juice_${a}_${b}`] = { name: a === b ? `${FRUITS[a].name} 주스` : `${FRUITS[a].name}·${FRUITS[b].name} 주스`, icon: '🧃', fruits: a === b ? [a] : [a, b] };
+}));
+const EXTRACT_ORDER = Object.keys(EXTRACTS), JUICE_ORDER = Object.keys(JUICES);
+const juiceKey = (a, b) => JUICES[`juice_${a}_${b}`] ? `juice_${a}_${b}` : `juice_${b}_${a}`;
