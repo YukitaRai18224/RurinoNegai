@@ -12,11 +12,12 @@ const SEASONS = [
   { id: 'autumn', name: '가을', icon: '🍂', tint: [255, 135, 40, 0.12] },
   { id: 'winter', name: '겨울', icon: '❄️', tint: [190, 220, 255, 0.16] },
 ];
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];       // 1년차 3월 1일 = 일요일
 function calOf(gt) {
   const dayIndex = Math.floor(gt / 1440), minute = Math.floor(gt - dayIndex * 1440);
   const year = Math.floor(dayIndex / DAYS_PER_YEAR) + 1; let doy = dayIndex % DAYS_PER_YEAR, mi = 0;
   while (doy >= MONTHS[mi][1]) { doy -= MONTHS[mi][1]; mi++; }
-  return { dayIndex, minute, hour: Math.floor(minute / 60), min: minute % 60, year, month: MONTHS[mi][0], mi, day: doy + 1, season: Math.floor(mi / 3) };
+  return { dayIndex, weekday: dayIndex % 7, week: Math.floor(dayIndex / 7), minute, hour: Math.floor(minute / 60), min: minute % 60, year, month: MONTHS[mi][0], mi, day: doy + 1, season: Math.floor(mi / 3) };
 }
 // 해당 달·일(월 이름 기준)이 처음 오는 시점(분) — from 이후(오전 6시)
 function gtOfDate(fromGt, month, day) {

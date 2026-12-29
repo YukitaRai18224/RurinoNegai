@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, told: {}, companions: [], placedRocks: {}, holding: {}, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, told: {}, companions: [], placedRocks: {}, holding: {}, marketSeed: Math.floor(Math.random() * 1e9), featherWeek: null, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -451,6 +451,16 @@ function newParticle(init) {
 }
 // ---------- 달력·시계·계절 ----------
 let cal = calOf(save.gt), saveTick = 0, seasonPs = [];
+// ---------- 퀸의 깃털 시세 ----------
+const featherCache = {};
+function featherInfo(week) { const k = `feather:${save.marketSeed}:${week}`; return featherCache[k] || (featherCache[k] = featherWeek(mulberry32(hashStr(k)))); }
+const featherPrice = () => { const i = featherSlot(cal.weekday, cal.hour); return i < 0 ? null : featherInfo(cal.week).prices[i]; };   // 지금 시세 (일요일은 null)
+function fadeFeathers() {     // 산 주가 지났으면 빛바랜 깃털로 (시간이 흐르거나 타임슬립하거나 접속할 때 확인)
+  const n = save.inventory.feather || 0;
+  if (!n || save.featherWeek === cal.week) return;
+  save.inventory.feather = 0; save.inventory.feather_faded = Math.min(FRUIT_MAX, (save.inventory.feather_faded || 0) + n); save.featherWeek = null; persist(); updateHud();
+  setTimeout(() => toast(`🪶 한 주가 지나 깃털 ${n}장이 빛바래 버렸어요…`), 1800);
+}
 function advanceTime(dt) {
   save.gt += dt * GAME_MIN_PER_REAL_SEC;
   if ((saveTick += dt) > 5) { saveTick = 0; persist(); }
@@ -459,14 +469,15 @@ function advanceTime(dt) {
     const cal0 = cal, newDay = c.dayIndex !== cal.dayIndex, newSeason = c.season !== cal.season || c.year !== cal.year;
     cal = c; updateClock();
     if (newSeason) showBanner(`${SEASONS[c.season].icon} ${SEASONS[c.season].name}이(가) 찾아왔어요`);
-    else if (newDay && c.hour < 1) toast(`📅 ${c.month}월 ${c.day}일이 되었어요`);
+    else if (newDay && c.hour < 1) toast(`📅 ${c.month}월 ${c.day}일 (${WEEKDAYS[c.weekday]})이 되었어요${c.weekday === 0 ? ' · 🪶 퀸이 깃털을 파는 날!' : c.weekday === 6 && save.inventory.feather ? ' · 🪶 깃털은 오늘까지만 팔 수 있어요' : ''}`);
     if (newDay && c.day === CONCERT_DAY) setTimeout(() => showBanner(`🎤 오늘은 팡파레 콘서트 날! 입장 17:00~18:00${CONCERT_FREE_MONTHS.includes(c.month) ? ' · 야미에게 무료 티켓' : ''}`), 600);
     else if (!newDay && c.day === CONCERT_DAY && c.minute >= CONCERT_OPEN && cal0.minute < CONCERT_OPEN) showBanner('🎤 콘서트 입장 시작! 축제 마을의 블루에게 가 보세요');
   }
 }
 function updateClock() {
   cal = calOf(save.gt); const s = SEASONS[cal.season], p = n => String(n).padStart(2, '0');
-  $('hud-time').innerHTML = `${s.icon} ${s.name} · ${cal.month}월 ${cal.day}일 <b>${p(cal.hour)}:${p(cal.min)}</b> <small>${cal.year}년차</small>`;
+  $('hud-time').innerHTML = `${s.icon} ${s.name} · ${cal.month}월 ${cal.day}일(${WEEKDAYS[cal.weekday]}) <b>${p(cal.hour)}:${p(cal.min)}</b> <small>${cal.year}년차</small>`;
+  fadeFeathers();
 }
 function seasonFxOn() { return map.def.ambient !== 'rain'; }
 function updateSeasonFx(dt) {
@@ -501,13 +512,13 @@ function openSlip() { if (dialogOpen() || narrationOpen()) return; renderSlip();
 function closeSlip() { $('timeslip').classList.add('hidden'); }
 function slipTo(gt, label) {
   save.gt = Math.max(save.gt, gt); persist(); cal = calOf(save.gt); updateClock(); closeSlip();
-  startFade(() => { updateHud(); sfx(500, .3, 'sine'); showBanner(`⏳ ${label} — ${SEASONS[cal.season].icon} ${cal.month}월 ${cal.day}일 ${String(cal.hour).padStart(2, '0')}:${String(cal.min).padStart(2, '0')}`); });
+  startFade(() => { updateHud(); sfx(500, .3, 'sine'); showBanner(`⏳ ${label} — ${SEASONS[cal.season].icon} ${cal.month}월 ${cal.day}일(${WEEKDAYS[cal.weekday]}) ${String(cal.hour).padStart(2, '0')}:${String(cal.min).padStart(2, '0')}`); });
 }
 function renderSlip() {
   const c = calOf(save.gt), nextSeasonGt = () => { let mi = (Math.floor(c.mi / 3) + 1) * 3; const y = Math.floor(c.dayIndex / DAYS_PER_YEAR); let doy = 0; for (let i = 0; i < (mi % 12); i++) doy += MONTHS[i][1]; return ((y + (mi >= 12 ? 1 : 0)) * DAYS_PER_YEAR + doy) * 1440 + 6 * 60; };
   const nextMorning = (Math.floor(save.gt / 1440) + 1) * 1440 + 6 * 60;
   const opts = [['+1시간', save.gt + 60], ['+6시간', save.gt + 360], ['내일 아침', nextMorning], ['+7일', save.gt + 7 * 1440], ['+30일', save.gt + 30 * 1440], [`다음 계절 (${SEASONS[(c.season + 1) % 4].icon} ${SEASONS[(c.season + 1) % 4].name})`, nextSeasonGt()]];
-  $('slip-now').textContent = `지금: ${c.year}년차 ${SEASONS[c.season].icon} ${SEASONS[c.season].name} ${c.month}월 ${c.day}일 ${String(c.hour).padStart(2, '0')}:${String(c.min).padStart(2, '0')}`;
+  $('slip-now').textContent = `지금: ${c.year}년차 ${SEASONS[c.season].icon} ${SEASONS[c.season].name} ${c.month}월 ${c.day}일(${WEEKDAYS[c.weekday]}) ${String(c.hour).padStart(2, '0')}:${String(c.min).padStart(2, '0')}`;
   $('slip-quick').innerHTML = opts.map((o, i) => `<button data-slip="${i}">${o[0]}</button>`).join('');
   $('slip-quick').onclick = e => { const b = e.target.closest('[data-slip]'); if (b) slipTo(opts[+b.dataset.slip][1], opts[+b.dataset.slip][0]); };
   const mSel = $('slip-month'), dSel = $('slip-day');
@@ -989,6 +1000,8 @@ function renderInv() {
   $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('') +
     FLOWER_ORDER.filter(s => count('flower_' + s) > 0).map(s => `<li><span class="ic">${FLOWERS[s].icon}</span><span class="nm">${FLOWERS[s].name} × ${count('flower_' + s)}<small>길에서 딴 꽃 · 선물하거나 팔 수 있어요</small></span><button disabled>선물/판매</button></li>`).join('') +
     CANDY_ORDER.filter(k => k === 'candy' || count(k) > 0).map(k => `<li><span class="ic">${CANDIES[k].icon}</span><span class="nm">${CANDIES[k].name} × ${count(k)}<small>${CANDIES[k].desc}</small></span><button disabled>선물용</button></li>`).join('') +
+    (count('feather') ? `<li><span class="ic">🪶</span><span class="nm">퀸의 깃털 × ${count('feather')}<small>산 가격 🪙 ${featherInfo(cal.week).buy} · 토요일까지 촌장의 상점에서 팔 수 있어요 (시세는 오전·오후에 바뀌어요)</small></span><button disabled>판매용</button></li>` : '') +
+    (count('feather_faded') ? `<li><span class="ic" style="filter:grayscale(1) opacity(.5)">🪶</span><span class="nm">빛바랜 깃털 × ${count('feather_faded')}<small>한 주가 지나 쓸 수 없게 된 깃털</small></span><button data-trash="feather_faded">버리기</button></li>` : '') +
     (count('stone') ? `<li><span class="ic">${STONE.icon}</span><span class="nm">${STONE.name} × ${count('stone')}<small>선물하거나 팔 수 있어요 · 리사의 작업대에서 ${STONES_PER_ROCK}개로 인공 바위 제작</small></span><button disabled>선물/판매</button></li>` : '') +
     (count('rock') || Object.values(save.placedRocks).some(l => l.length) ? `<li><span class="ic">${ROCK_ITEM.icon}</span><span class="nm">${ROCK_ITEM.name} × ${count('rock')}<small>이 지역에 설치 ${(save.placedRocks[region] || []).length}/${PLACED_ROCK_MAX} · 바라보는 쪽에 놓아요</small></span><button data-rock="place" ${count('rock') ? '' : 'disabled'}>설치</button><button data-rock="pickup" ${(save.placedRocks[region] || []).length ? '' : 'disabled'}>회수</button></li>` : '') +
     EXTRACT_ORDER.filter(k => count(k) > 0).map(k => `<li><span class="ic">${EXTRACTS[k].icon}</span><span class="nm">${EXTRACTS[k].name} × ${count(k)}<small>리사의 작업대에서 과일즙 2개로 주스를 만들 수 있어요</small></span><button disabled>재료</button></li>`).join('') +
@@ -1024,8 +1037,9 @@ function useItem(k) {
   toast(`${ITEMS[k].icon} ${ITEMS[k].name}을(를) 사용했어요 — ${ITEMS[k].desc}`);
 }
 $('inv-list').addEventListener('click', e => {
-  const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]'), w = e.target.closest('[data-wear]'), dr = e.target.closest('[data-drink]'), rk = e.target.closest('[data-rock]');
-  if (b) eatFruit(b.dataset.eat); else if (u) useItem(u.dataset.use); else if (w) toggleWear(w.dataset.wear); else if (dr) drinkJuice(dr.dataset.drink); else if (rk) rk.dataset.rock === 'place' ? placeRock() : pickupRock();
+  const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]'), w = e.target.closest('[data-wear]'), dr = e.target.closest('[data-drink]'), rk = e.target.closest('[data-rock]'), tr = e.target.closest('[data-trash]');
+  if (b) eatFruit(b.dataset.eat); else if (u) useItem(u.dataset.use); else if (w) toggleWear(w.dataset.wear); else if (dr) drinkJuice(dr.dataset.drink); else if (tr) { save.inventory[tr.dataset.trash] = 0; persist(); updateHud(); toast('🪶 빛바랜 깃털을 바람에 날려 보냈어요'); }
+  else if (rk) rk.dataset.rock === 'place' ? placeRock() : pickupRock();
 });
 function toggleInv(force) {
   const open = force !== undefined ? force : $('inv').classList.contains('hidden');
@@ -1133,6 +1147,7 @@ function menu(first) {
     { label: '📖 내 이야기 들려주기', fn: () => storyMenu() },
     { label: '🎁 선물하기', fn: () => giftMenu() },
   ];
+  if (n.feather) choices.push({ label: `🪶 퀸의 깃털${cal.weekday === 0 ? '' : ' (일요일 판매)'}`, fn: () => featherMenu() });
   if (id === 'nakhwa') choices.push({ label: '🃏 쓰리 카드 몬테', fn: () => say(id, n.name, n.monte.ask, [{ label: '좋아요!', fn: () => openMonte() }, { label: '다음에', fn: () => menu(false), cls: 'next' }]) });
   if (!n.pet && affectionLevel(save.affection[id] || 0) >= 5) choices.push(isCompanion(id) ? { label: '👋 여기서 헤어지기', fn: () => leaveCompanion(id) } : { label: '🤝 같이 가자', fn: () => joinCompanion(id) });
   if (id === 'lisa') choices.push({ label: '🔧 리사의 작업대', fn: () => workbench() });
@@ -1163,6 +1178,25 @@ function buyGoods() {
   say(id, n.name, gd.thanks, null, () => menu(false));
 }
 
+// ---------- 퀸의 깃털 사기 ----------
+function featherMenu() {
+  const id = dlg.npcId, n = NPCS[id], f = n.feather, own = count('feather');
+  if (cal.weekday !== 0) return say(id, n.name, own ? f.holding.replace('{n}', own) : f.closed, null, () => menu(false));
+  const price = featherInfo(cal.week).buy, room = FRUIT_MAX - own, max = Math.min(room, Math.floor(save.coins / price));
+  if (room <= 0) return say(id, n.name, f.full, null, () => menu(false));
+  if (max <= 0) return say(id, n.name, f.sell.replace('{price}', price) + '\n' + f.poor, null, () => menu(false));
+  say(id, n.name, f.sell.replace('{price}', price) + `\n(보유 깃털 ${own}장 · 🪙 ${save.coins})`, [
+    ...[...new Set([1, 5, 10, max])].filter(k => k <= max).sort((a, b) => a - b).map(k => ({ label: `${k}장 (🪙 ${k * price})${k === max ? ' · 최대' : ''}`, fn: () => buyFeathers(k) })),
+    { label: '그만두기', fn: () => menu(false), cls: 'next' },
+  ]);
+}
+function buyFeathers(k) {
+  const id = dlg.npcId, n = NPCS[id], cost = k * featherInfo(cal.week).buy;
+  if (cal.weekday !== 0 || save.coins < cost || count('feather') + k > FRUIT_MAX) return menu(false);
+  save.coins -= cost; save.inventory.feather = count('feather') + k; save.featherWeek = cal.week;
+  persist(); updateHud(); sfx(1100, .15, 'triangle'); toast(`🪶 퀸의 깃털 +${k}`);
+  say(id, n.name, n.feather.thanks.replace('{n}', k), null, () => featherMenu());
+}
 // ---------- 촌장의 상점 ----------
 const shopOpen = () => !$('shop').classList.contains('hidden');
 function openShop() { $('dialog').classList.add('hidden'); renderShop(); $('shop').classList.remove('hidden'); }
@@ -1170,10 +1204,20 @@ function closeShop() {
   $('shop').classList.add('hidden');
   if (dlg) { $('dialog').classList.remove('hidden'); say('chief', NPCS.chief.name, '……더 필요한 건 없어? 또 와.', null, () => menu(false)); }
 }
+function featherShopRow() {     // 깃털이 없어도 시세는 볼 수 있음
+  const p = featherPrice(), own = count('feather'), w = featherInfo(cal.week), i = featherSlot(cal.weekday, cal.hour);
+  let info = '일요일에는 시세가 쉬어요 (월~토 매입)';
+  if (p !== null) {
+    const d = i > 0 ? p - w.prices[i - 1] : 0;
+    info = `${WEEKDAYS[cal.weekday]}요일 ${i % 2 ? '오후' : '오전'} 시세 🪙 ${p}${d > 0 ? ` ▲${d}` : d < 0 ? ` ▼${-d}` : ''}${own ? ` · 산 가격 ${w.buy}` : ''}`;
+  }
+  const off = own && p !== null ? '' : 'disabled';
+  return `<li><span class="ic">🪶</span><span class="nm">퀸의 깃털 × ${own}<small>${info}</small></span><button data-sell="feather" ${off}>1개</button><button data-sellall="feather" ${off}>전부</button></li>`;
+}
 function renderShop() {
   $('shop-coins').textContent = save.coins; renderShopOutfits();
   const sellRow = (f, ic, nm) => `<li><span class="ic">${ic}</span><span class="nm">${nm} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`;
-  $('shop-sell').innerHTML = (count('stone') ? sellRow('stone', STONE.icon, STONE.name) : '') + Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => sellRow(k, FLOWER_ITEMS[k].icon, FLOWER_ITEMS[k].name)).join('') + FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`).join('');
+  $('shop-sell').innerHTML = featherShopRow() + (count('stone') ? sellRow('stone', STONE.icon, STONE.name) : '') + Object.keys(FLOWER_ITEMS).filter(k => count(k) > 0).map(k => sellRow(k, FLOWER_ITEMS[k].icon, FLOWER_ITEMS[k].name)).join('') + FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>개당 🪙 ${SELL_PRICE[f]}</small></span><button data-sell="${f}" ${count(f) ? '' : 'disabled'}>1개</button><button data-sellall="${f}" ${count(f) ? '' : 'disabled'}>전부</button></li>`).join('');
   const buyRow = (k, icon, name, desc, price, full) => `<li><span class="ic">${icon}</span><span class="nm">${name} (보유 ${count(k)})<small>${desc}</small></span><button data-buy="${k}" ${save.coins < price || full ? 'disabled' : ''}>🪙 ${price}</button></li>`;
   $('shop-buy').innerHTML = FRUIT_ORDER.map(f => buyRow(f, FRUITS[f].icon, FRUITS[f].name, '먹거나 선물할 수 있어요', BUY_PRICE[f], count(f) >= FRUIT_MAX)).join('') +
     ITEM_ORDER.map(k => buyRow(k, ITEMS[k].icon, ITEMS[k].name, ITEMS[k].desc, ITEMS[k].price, count(k) >= FRUIT_MAX)).join('') +
@@ -1192,7 +1236,8 @@ function buyOutfit(o) {
 }
 function sellFruit(f, all) {
   const n = all ? count(f) : Math.min(1, count(f)); if (n <= 0) return;
-  save.inventory[f] = count(f) - n; save.coins += n * SELL_PRICE[f];
+  const price = f === 'feather' ? featherPrice() : SELL_PRICE[f]; if (!price) return;
+  save.inventory[f] = count(f) - n; save.coins += n * price;
   persist(); updateHud(); renderShop(); sfx(1320, .08, 'triangle');
 }
 function buyThing(k) {
@@ -1643,5 +1688,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { buildRegion, placeRock, pickupRock, gatherStone, stoneReady, puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { featherInfo, featherPrice, buildRegion, placeRock, pickupRock, gatherStone, stoneReady, puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();
