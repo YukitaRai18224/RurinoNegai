@@ -1234,6 +1234,7 @@ function workbench() {
     { label: '💧 과일즙 (과일 1개)', fn: () => extractMenu() },
     { label: '🧃 과일 주스 (과일즙 2개)', fn: () => juiceMenu() },
     { label: `🪨 인공 바위 (돌멩이 ${count('stone')}/${STONES_PER_ROCK}개)`, fn: () => craftRock() },
+    { label: '🍭 돌사탕 (솜사탕 + 돌멩이 1개)', fn: () => craftStoneCandy() },
     { label: '그만두기', fn: () => menu(false), cls: 'next' },
   ]);
 }
@@ -1244,6 +1245,19 @@ function craftRock() {
   save.inventory.stone = count('stone') - STONES_PER_ROCK; save.inventory.rock = count('rock') + 1;
   persist(); updateHud(); sfx(500, .25, 'triangle'); toast('🪨 인공 바위가 완성됐어요! 가방에서 설치할 수 있어요');
   say(id, n.name, '……완성. 흩어진 조각들이 다시 하나의 바위가 됐어요. 마음에 드는 곳에 놓아 보세요.', null, back);
+}
+// 돌사탕: 먹거나 선물하는 게 아니라 루리가 손에 드는 장식 → 옷장(wardrobe)에 하나만 보관
+function craftStoneCandy() {
+  const id = dlg.npcId, n = NPCS[id], back = () => workbench();
+  if (save.wardrobe.stone_candy) return say(id, n.name, '돌사탕은 이미 가지고 계시잖아요. 가방의 옷장을 살펴보세요.', null, back);
+  if (count('candy') < 1) return say(id, n.name, '아무 맛도 입히지 않은 솜사탕이 하나 필요해요. 촌장님 상점에서 사 오세요.', null, back);
+  if (count('stone') < 1) return say(id, n.name, '돌멩이가 하나 필요해요. 바위 근처를 살펴보면 떨어져 있을 거예요.', null, back);
+  save.inventory.candy = count('candy') - 1; save.inventory.stone = count('stone') - 1; save.wardrobe.stone_candy = true;
+  persist(); updateHud(); sfx(1200, .25, 'triangle'); toast('🍭 돌사탕이 완성됐어요! 옷장에 넣어 두었어요');
+  say(id, n.name, '……완성. 돌사탕이에요. 먹으면 이가 상하니까, 손에 들고 다니는 장식으로 쓰세요.', [
+    { label: '🍭 바로 손에 들기', fn: () => { if (save.equipped.hand !== 'stone_candy') toggleWear('stone_candy'); back(); } },
+    { label: '나중에', fn: back, cls: 'next' },
+  ]);
 }
 function candyMenu() {
   const id = dlg.npcId, n = NPCS[id];

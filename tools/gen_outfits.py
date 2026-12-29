@@ -71,9 +71,18 @@ def build(oid):
         p.im.paste(half, (0, 0), Image.composite(half.split()[3], Image.new('L', p.im.size, 0), mask))
         p.d.line(pts + [pts[0]], fill=OL, width=14, joint='curve')
         for x, y, r2 in ((cx - 30, cy - 20, 10), (cx + 36, cy + 8, 7)): circle(p, (x, y), r2, '#ffffff', 0)
+    elif oid == 'stone_candy':   # 돌사탕: 솜사탕 분홍이 소용돌이치는 울퉁불퉁한 돌 모양 막대사탕
+        cx, cy = 888, 500
+        p.d.line([(735, 800), (860, 580)], fill=OL, width=36); p.d.line([(735, 800), (860, 580)], fill=rgb('#fff6ea'), width=18)
+        p.poly([(cx - 104, cy + 18), (cx - 84, cy - 66), (cx - 22, cy - 104), (cx + 58, cy - 92), (cx + 106, cy - 28), (cx + 98, cy + 52), (cx + 40, cy + 100), (cx - 50, cy + 92)], '#a4a8b8')
+        sw = [(cx + (8 + 11.5 * t) * math.cos(t), cy + (8 + 11.5 * t) * math.sin(t)) for t in [i * .12 for i in range(52)]]
+        p.d.line(sw, fill=rgb('#ffb3d4'), width=20, joint='curve')
+        for x, y in sw: circle(p, (x, y), 10, '#ffb3d4', 0)
+        for x, y, r2 in ((cx - 50, cy - 56, 12), (cx - 26, cy - 74, 7)): circle(p, (x, y), r2, '#ffffff', 0)
+        for x, y, r2 in ((cx + 74, cy + 32, 8), (cx - 72, cy + 40, 7), (cx + 62, cy - 62, 6)): circle(p, (x, y), r2, '#7d8194', 0)
     return p.im
 
-IDS = ['straw_hat', 'flower_crown', 'cat_ears', 'round_glasses', 'sunglasses', 'red_scarf', 'bow_tie', 'wings', 'umbrella', 'light_stick']
+IDS = ['straw_hat', 'flower_crown', 'cat_ears', 'round_glasses', 'sunglasses', 'red_scarf', 'bow_tie', 'wings', 'umbrella', 'light_stick', 'stone_candy']
 if __name__ == '__main__':
     os.makedirs(DEST, exist_ok=True)
     for oid in IDS:
