@@ -128,3 +128,5 @@ body.concerting #hud, body.concerting #interact-hint, body.concerting #banner { 
 #puzzle button { border: 0; border-radius: 10px; padding: 9px 16px; background: #8e8ee6; color: #fff; font-weight: 700; cursor: pointer; } #puzzle #pz-skip { background: #777; } #puzzle .hidden { display: none; }
 #pz-opts button { font-size: 22px; padding: 10px 4px; } #pz-opts button small { font-size: 11px; opacity: .7; margin-right: 4px; }
 #pz-opts button:disabled { cursor: default; opacity: .5; } #pz-opts button.right { background: #4fae5a; opacity: 1; } #pz-opts button.wrong { background: #c0504d; opacity: 1; }
+.pill.btn#hud-hide { margin-left: 0; font-size: 14px; background: rgba(150,90,190,.9); }
+#hud-hide + #btn-inv { margin-left: auto; }

@@ -39,6 +39,10 @@ const CANDIES = { candy: { name: '솜사탕', icon: '🍥', flavor: null, desc: 
 for (const f of FRUIT_ORDER) CANDIES['candy_' + f] = { name: `${FRUITS[f].name}맛 솜사탕`, icon: '🍥' + FRUITS[f].icon, flavor: f, desc: `${FRUITS[f].name} 향이 나는 솜사탕 (선물용)` };
 const CANDY_ORDER = Object.keys(CANDIES);
 
+// ---------- 콩콩이와 숨바꼭질 ----------
+const HIDE_SEC = 60, HIDE_GAIN = 5, HIDE_DAILY = 2;   // 제한 시간(초), 찾았을 때 호감도, 게임 속 하루에 호감도가 오르는 횟수 (놀이 자체는 무제한)
+const HIDE_MIN = 10, HIDE_MAX = 26;                    // 숨는 곳까지 걸어가는 거리(칸)
+
 // ---------- 낙화의 쓰리 카드 몬테 ----------
 const MONTE_REWARD = 5, MONTE_DAILY_REWARDS = 2;   // 정답 보상(별 코인)과 게임 속 하루 보상 횟수 (게임 자체는 무제한)
 
