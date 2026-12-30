@@ -665,7 +665,8 @@ function drawChar(id, x, footY, flip, bob, label, fallback) {
     ctx.fillStyle = '#ffe3c8'; ctx.beginPath(); ctx.arc(x, footY - 20 - bob, 13, 0, 7); ctx.fill();
   }
   ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = '#fff';
-  ctx.strokeText(label, x, footY - SPRITE + 2 - bob); ctx.fillText(label, x, footY - SPRITE + 2 - bob);
+  const ly = footY - SPRITE + 2 - bob - (id === 'ruri' && save.equipped.head === 'halo' ? 9 : 0);   // 머리 위 헤일로를 가리지 않게
+  ctx.strokeText(label, x, ly); ctx.fillText(label, x, ly);
 }
 let facingLeft = false;
 function drawPlayer() {
@@ -1001,7 +1002,7 @@ function renderInv() {
     FLOWER_ORDER.filter(s => count('flower_' + s) > 0).map(s => `<li><span class="ic">${FLOWERS[s].icon}</span><span class="nm">${FLOWERS[s].name} × ${count('flower_' + s)}<small>길에서 딴 꽃 · 선물하거나 팔 수 있어요</small></span><button disabled>선물/판매</button></li>`).join('') +
     CANDY_ORDER.filter(k => k === 'candy' || count(k) > 0).map(k => `<li><span class="ic">${CANDIES[k].icon}</span><span class="nm">${CANDIES[k].name} × ${count(k)}<small>${CANDIES[k].desc}</small></span><button disabled>선물용</button></li>`).join('') +
     (count('feather') ? `<li><span class="ic">🪶</span><span class="nm">퀸의 깃털 × ${count('feather')}<small>산 가격 🪙 ${featherInfo(cal.week).buy} · 토요일까지 촌장의 상점에서 팔 수 있어요 (시세는 오전·오후에 바뀌어요)</small></span><button disabled>판매용</button></li>` : '') +
-    (count('feather_faded') ? `<li><span class="ic" style="filter:grayscale(1) opacity(.5)">🪶</span><span class="nm">빛바랜 깃털 × ${count('feather_faded')}<small>한 주가 지나 쓸 수 없게 된 깃털</small></span><button data-trash="feather_faded">버리기</button></li>` : '') +
+    (count('feather_faded') ? `<li><span class="ic" style="filter:grayscale(1) opacity(.5)">🪶</span><span class="nm">빛바랜 깃털 × ${count('feather_faded')}<small>한 주가 지나 팔 수 없게 된 깃털 · 리사의 작업대에서 헤일로 재료로 쓸 수 있어요</small></span><button data-trash="feather_faded">버리기</button></li>` : '') +
     (count('stone') ? `<li><span class="ic">${STONE.icon}</span><span class="nm">${STONE.name} × ${count('stone')}<small>선물하거나 팔 수 있어요 · 리사의 작업대에서 ${STONES_PER_ROCK}개로 인공 바위 제작</small></span><button disabled>선물/판매</button></li>` : '') +
     (count('rock') || Object.values(save.placedRocks).some(l => l.length) ? `<li><span class="ic">${ROCK_ITEM.icon}</span><span class="nm">${ROCK_ITEM.name} × ${count('rock')}<small>이 지역에 설치 ${(save.placedRocks[region] || []).length}/${PLACED_ROCK_MAX} · 바라보는 쪽에 놓아요</small></span><button data-rock="place" ${count('rock') ? '' : 'disabled'}>설치</button><button data-rock="pickup" ${(save.placedRocks[region] || []).length ? '' : 'disabled'}>회수</button></li>` : '') +
     EXTRACT_ORDER.filter(k => count(k) > 0).map(k => `<li><span class="ic">${EXTRACTS[k].icon}</span><span class="nm">${EXTRACTS[k].name} × ${count(k)}<small>리사의 작업대에서 과일즙 2개로 주스를 만들 수 있어요</small></span><button disabled>재료</button></li>`).join('') +
@@ -1293,6 +1294,7 @@ function workbench() {
     { label: '🧃 과일 주스 (과일즙 2개)', fn: () => juiceMenu() },
     { label: `🪨 인공 바위 (돌멩이 ${count('stone')}/${STONES_PER_ROCK}개)`, fn: () => craftRock() },
     { label: '🍭 돌사탕 (솜사탕 + 돌멩이 1개)', fn: () => craftStoneCandy() },
+    { label: '😇 헤일로 (솜사탕 + 빛바랜 깃털 1장)', fn: () => craftHalo() },
     { label: '그만두기', fn: () => menu(false), cls: 'next' },
   ]);
 }
@@ -1316,6 +1318,18 @@ function craftStoneCandy() {
     { label: '🍭 바로 손에 들기', fn: () => { if (save.equipped.hand !== 'stone_candy') toggleWear('stone_candy'); back(); } },
     { label: '나중에', fn: back, cls: 'next' },
   ], back);
+}
+function craftHalo() {        // 머리 장식. 다른 의상처럼 하나만 보관
+  const id = dlg.npcId, n = NPCS[id], back = () => workbench();
+  if (save.wardrobe.halo) return say(id, n.name, '헤일로는 이미 가지고 계시잖아요. 가방의 옷장을 살펴보세요.', null, back);
+  if (count('candy') < 1) return say(id, n.name, '아무 맛도 입히지 않은 솜사탕이 하나 필요해요. 촌장님 상점에서 사 오세요.', null, back);
+  if (count('feather_faded') < 1) return say(id, n.name, '빛바랜 깃털이 한 장 필요해요. 퀸 씨의 깃털은 한 주가 지나면 빛이 바랜답니다.', null, back);
+  save.inventory.candy = count('candy') - 1; save.inventory.feather_faded = count('feather_faded') - 1; save.wardrobe.halo = true;
+  persist(); updateHud(); sfx(1300, .3, 'triangle'); toast('😇 헤일로가 완성됐어요! 옷장에 넣어 두었어요');
+  say(id, n.name, '……완성. 헤일로예요. 빛을 잃은 깃털이 달콤함을 머금고 다시 빛나기 시작했어요. 신비롭죠?', [
+    { label: '😇 바로 머리에 쓰기', fn: () => { if (save.equipped.head !== 'halo') toggleWear('halo'); back(); } },
+    { label: '나중에', fn: back, cls: 'next' },
+  ]);
 }
 function giveStoneCandy() {
   const id = dlg.npcId, n = NPCS[id];

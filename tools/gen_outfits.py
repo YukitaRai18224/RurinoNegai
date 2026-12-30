@@ -80,9 +80,16 @@ def build(oid):
         for x, y in sw: circle(p, (x, y), 10, '#ffb3d4', 0)
         for x, y, r2 in ((cx - 50, cy - 56, 12), (cx - 26, cy - 74, 7)): circle(p, (x, y), r2, '#ffffff', 0)
         for x, y, r2 in ((cx + 74, cy + 32, 8), (cx - 72, cy + 40, 7), (cx + 62, cy - 62, 6)): circle(p, (x, y), r2, '#7d8194', 0)
+    elif oid == 'halo':   # 헤일로: 머리 위에 떠 있는 금빛 고리 + 작은 깃털
+        p.alpha_ell([290, 0, 734, 150], '#fff3b0', 90)                               # 은은한 빛
+        box = [340, 22, 684, 118]
+        p.d.ellipse(box, outline=OL, width=36); p.d.ellipse([349, 31, 675, 109], outline=rgb('#ffd95a'), width=18)
+        p.d.arc([352, 34, 672, 106], 195, 285, fill=rgb('#fffbe0'), width=8)
+        f = [(668, 78), (716, 36), (778, 22), (790, 50), (764, 92), (708, 112)]      # 고리에 꽂힌 깃털
+        p.poly(f, '#ffffff', 10); p.d.line([(672, 96), (766, 42)], fill=rgb('#ffc2dc'), width=8)
     return p.im
 
-IDS = ['straw_hat', 'flower_crown', 'cat_ears', 'round_glasses', 'sunglasses', 'red_scarf', 'bow_tie', 'wings', 'umbrella', 'light_stick', 'stone_candy']
+IDS = ['straw_hat', 'flower_crown', 'cat_ears', 'round_glasses', 'sunglasses', 'red_scarf', 'bow_tie', 'wings', 'umbrella', 'light_stick', 'stone_candy', 'halo']
 if __name__ == '__main__':
     os.makedirs(DEST, exist_ok=True)
     for oid in IDS:
