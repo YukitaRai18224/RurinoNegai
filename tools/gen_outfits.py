@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """루리 의상/장식 레이어 이미지 생성기 (256x256 투명 PNG, ruri.png 와 같은 캔버스에 겹쳐 그려짐).
 실제 일러스트가 나오면 www/assets/outfits/<id>.png 를 같은 이름·같은 크기로 덮어쓰면 됩니다.
-사용: python3 tools/gen_outfits.py
+사용: python3 tools/gen_outfits.py [id ...]
 """
 import os, sys, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image
-from gen_characters import Pen, circle, rgb, OL, S, OUT, HERE
+from gen_characters import Pen, circle, rgb, tube, OL, S, OUT, HERE
 
 DEST = os.path.join(HERE, '..', 'www', 'assets', 'outfits')
 
@@ -87,10 +87,13 @@ def build(oid):
         p.d.arc([352, 34, 672, 106], 195, 285, fill=rgb('#fffbe0'), width=8)
         f = [(668, 78), (716, 36), (778, 22), (790, 50), (764, 92), (708, 112)]      # 고리에 꽂힌 깃털
         p.poly(f, '#ffffff', 10); p.d.line([(672, 96), (766, 42)], fill=rgb('#ffc2dc'), width=8)
+    elif oid == 'cat_tail':   # 고양이 꼬리 (뒤쪽 레이어): 구름이(하양) → 치즈(주황) → 밤이(까망) 조각을 이은 삼색 꼬리
+        tube(p, [(470, 800), (330, 900), (170, 900), (84, 790), (130, 660), (70, 590)], 44, [(.42, '#ffffff'), (.72, '#f7b45c'), (1, '#57506a')])
+        p.poly([(318, 888), (262, 836), (262, 940)], '#ff7aa8', 10); p.poly([(318, 888), (374, 836), (374, 940)], '#ff7aa8', 10); circle(p, (318, 888), 22, '#ff9ec0', 9)   # 리본
     return p.im
 
-IDS = ['straw_hat', 'flower_crown', 'cat_ears', 'round_glasses', 'sunglasses', 'red_scarf', 'bow_tie', 'wings', 'umbrella', 'light_stick', 'stone_candy', 'halo']
+IDS = ['straw_hat', 'flower_crown', 'cat_ears', 'round_glasses', 'sunglasses', 'red_scarf', 'bow_tie', 'wings', 'umbrella', 'light_stick', 'stone_candy', 'halo', 'cat_tail']
 if __name__ == '__main__':
     os.makedirs(DEST, exist_ok=True)
-    for oid in IDS:
+    for oid in sys.argv[1:] or IDS:   # 인자를 주면 그 이미지만 생성
         build(oid).resize((OUT, OUT), Image.LANCZOS).save(os.path.join(DEST, oid + '.png')); print('saved', oid)

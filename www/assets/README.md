@@ -11,13 +11,14 @@
 | mimi.png | 미미 | 놀이공원이 있는 마을 |
 | blue / purple .png | 블루 / 퍼플 | 축제가 열리는 마을 |
 | oz / serene .png | 오즈(신비주의자) / 세레네(달과 별자리를 좋아함) | 유령이 사는 마을 |
+| cat_cheese / cat_bam / cat_cloud .png | 고양이 치즈 / 밤이 / 구름이 (네 발 고양이, 이름과 대사는 `js/cats.js`) | 고양이들의 마을 |
 | bada / nakhwa .png | 바다 / 낙화(연갈색 머리의 남성 마술사, 유령이 사는 마을에도 등장) | 하늘의 성 |
 
 임시 이미지를 다시 만들려면: `python3 tools/gen_characters.py` (Pillow 필요)
 
 ## outfits/
 루리 의상·장식 레이어 (`characters/ruri.png` 와 같은 256x256 투명 PNG, 같은 위치에 겹쳐 그려짐). 같은 파일명으로 덮어쓰면 교체됩니다.
-straw_hat, flower_crown, cat_ears (머리) / round_glasses, sunglasses (얼굴) / red_scarf, bow_tie (목) / wings (등, 캐릭터 뒤에 그려짐) / umbrella, light_stick (손, light_stick 은 퍼플에게서만 판매)
+straw_hat, flower_crown, cat_ears (머리) / round_glasses, sunglasses (얼굴) / red_scarf, bow_tie (목) / wings (등, 캐릭터 뒤에 그려짐) / cat_tail (꼬리, 캐릭터 뒤에 그려짐, 리사의 작업대에서 제작) / umbrella, light_stick (손, light_stick 은 퍼플에게서만 판매)
 새 장식은 `js/outfits.js` 에 항목을 추가하고 png 를 넣으면 됩니다.
 
 ## 캐릭터 설정 메모 (현재 반영된 것)

@@ -31,7 +31,8 @@ const REGIONS = {
     name: '고양이들의 마을', icon: '🐱', w: 48, h: 32, stars: 15,
     ground: ['#e0bf8a', '#dbb985'], path: '#efd7ad', decor: ['🏡', '🌳', '📦', '🪴', '🐟'], density: 0.09,
     ambient: 'paws',
-    gates: [{ to: 'rain', x: 2, y: 16, dir: [1, 0] }],
+    gates: [{ to: 'rain', x: 45, y: 16, dir: [-1, 0] }],   // 비 마을 광장의 서쪽 문에서 오므로 동쪽(오른쪽) 끝에 도착
+    npcSpots: { neko: [37, 18] },                            // NPC를 세울 자리(가장 가까운 빈 칸). 없으면 무작위
   },
   festival: {
     name: '축제가 열리는 마을', icon: '🏮', w: 48, h: 32, stars: 15,

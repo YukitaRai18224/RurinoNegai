@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """임시 SD 캐릭터 이미지 생성기 (256x256, 1:1, 투명 배경).
 실제 일러스트가 나오면 www/assets/characters/<id>.png 를 같은 이름으로 덮어쓰면 됩니다.
-사용: python3 tools/gen_characters.py
+사용: python3 tools/gen_characters.py [id ...]
 """
 from PIL import Image, ImageDraw
-import os, math
+import os, sys, math
 
 S, OUT = 1024, 256
 OL = (58, 42, 58, 255)
@@ -77,6 +77,52 @@ def bangs(p, c):
 
 def star_clip(p, c, col):
     circle(p, c, 40, col)
+
+# ---- 고양이 (고양이들의 마을에 사는 네 발 고양이, 앉은 정면) ----
+def tube(p, pts, r, cols, ol=14):
+    """둥근 끝을 가진 굵은 곡선(꼬리). cols: [(끝 비율, 색), ...]"""
+    path = []                                           # Catmull-Rom 으로 부드럽게
+    q = [pts[0]] + pts + [pts[-1]]
+    for i in range(1, len(q) - 2):
+        for k in range(40):
+            t = k / 40; a, b, c, d = q[i - 1], q[i], q[i + 1], q[i + 2]
+            path.append(tuple(.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t ** 3) for j in (0, 1)))
+    n = len(path)
+    for x, y in path: p.d.ellipse([x - r - ol, y - r - ol, x + r + ol, y + r + ol], fill=OL)
+    for i, (x, y) in enumerate(path): p.d.ellipse([x - r, y - r, x + r, y + r], fill=rgb(next(c for e, c in cols if i / n <= e)))
+
+def cat(p, base, mark, eye, tail, collar, belly='#ffffff', ear='#ffb3c4', stripes=False, fluffy=False, sleepy=False, paws=None):
+    m = lambda pts: [(S - x, y) for x, y in pts]
+    tube(p, [(640, 880), (800, 900), (900, 800), (860, 660)], 40, tail)
+    p.ell([318, 560, 706, 960], base)                                          # 몸
+    p.d.ellipse([410, 690, 614, 940], fill=rgb(belly))
+    if stripes:
+        for y in (740, 810):
+            p.poly([(330, y), (410, y + 14), (328, y + 34)], mark, 0); p.poly(m([(330, y), (410, y + 14), (328, y + 34)]), mark, 0)
+    for x in (376, 520): p.ell([x, 868, x + 128, 966], paws or base)              # 앞발
+    for f in (lambda q: q, m):                                                  # 귀
+        p.poly(f([(206, 400), (214, 66), (478, 220)]), base); p.poly(f([(256, 290), (262, 154), (372, 216)]), ear, 0)
+    if fluffy:                                                                  # 복슬복슬한 볼
+        for x, y, r in ((214, 470, 74), (236, 570, 78), (318, 640, 72)): circle(p, (x, y), r, base); circle(p, (S - x, y), r, base)
+    p.ell([186, 176, 838, 690], base)                                          # 머리
+    if fluffy:
+        for x, y, r in ((214, 470, 60), (236, 570, 64), (318, 636, 58)): circle(p, (x, y), r, base, 0); circle(p, (S - x, y), r, base, 0)
+        p.poly([(440, 196), (470, 120), (505, 186), (540, 104), (580, 200)], base); p.d.ellipse([400, 190, 624, 300], fill=rgb(base))
+    if stripes:
+        p.poly([(486, 186), (538, 186), (512, 330)], mark, 0)
+        for f in (lambda q: q, m):
+            p.poly(f([(398, 200), (440, 192), (438, 296)]), mark, 0); p.poly(f([(196, 480), (290, 500), (200, 524)]), mark, 0)
+    p.d.ellipse([400, 520, 624, 668], fill=rgb(belly))                         # 주둥이
+    p.alpha_ell([264, 556, 366, 620], '#ff7a90', 140); p.alpha_ell([658, 556, 760, 620], '#ff7a90', 140)
+    for cx in (386, 638):
+        if sleepy: p.d.arc([cx - 56, 420, cx + 56, 520], 10, 170, fill=OL, width=18); continue
+        p.ell([cx - 60, 392, cx + 60, 536], eye, 14); p.d.ellipse([cx - 26, 408, cx + 26, 526], fill=(35, 28, 48, 255))
+        circle(p, (cx + 16, 436), 17, '#ffffff', 0); circle(p, (cx - 14, 496), 8, '#ffffff', 0)
+    p.poly([(484, 544), (540, 544), (512, 574)], '#ff8aa0', 8)
+    p.d.arc([452, 552, 512, 616], 0, 175, fill=OL, width=11); p.d.arc([512, 552, 572, 616], 5, 180, fill=OL, width=11)
+    for y0, y1 in ((560, 540), (590, 596), (618, 650)):                       # 수염
+        p.d.line([(300, y0), (150, y1)], fill=OL, width=8); p.d.line([(S - 300, y0), (S - 150, y1)], fill=OL, width=8)
+    p.rr([400, 676, 624, 716], 20, collar, 10); circle(p, (512, 722), 28, '#ffd23a', 9); p.d.line([(512, 724), (512, 744)], fill=OL, width=8)   # 목걸이와 방울
 
 # ---- 캐릭터 정의 ----
 def build(cid):
@@ -185,13 +231,20 @@ def build(cid):
         p.ell([300, 120, 724, 200], '#26263a', 10); p.rr([372, -10, 652, 160], 26, '#26263a', 10); p.rr([372, 105, 652, 150], 6, '#d63a4a', 0)   # 모자
         for x, y in ((150, 600), (880, 700), (240, 820)): p.ell([x, y, x + 34, y + 20], '#ffd0e0', 8)                                     # 소매에서 떨어진 꽃잎
         p.d.line([(820, 800), (900, 540)], fill=OL, width=22); p.d.line([(820, 800), (900, 540)], fill=rgb('#f4f4f8'), width=10); circle(p, (903, 530), 16, '#ffd23a', 6)   # 마술봉
+    elif cid == 'cat_cheese':   # 치즈: 줄무늬 치즈 고양이
+        cat(p, '#f7b45c', '#dd8a34', '#8fd05a', [(.3, '#f7b45c'), (.42, '#dd8a34'), (.6, '#f7b45c'), (.72, '#dd8a34'), (1, '#f7b45c')], '#ff5a6a', belly='#fff3dc', stripes=True, paws='#fff3dc')
+    elif cid == 'cat_bam':      # 밤이: 노란 눈의 까만 고양이
+        cat(p, '#57506a', '#57506a', '#ffd23a', [(1, '#57506a')], '#b48aff', belly='#6d6582', ear='#a8869e')
+        p.poly([(512, 236), (526, 268), (560, 272), (534, 294), (542, 328), (512, 310), (482, 328), (490, 294), (464, 272), (498, 268)], '#ffffff', 0)
+    elif cid == 'cat_cloud':    # 구름이: 복슬복슬한 하얀 잠꾸러기
+        cat(p, '#ffffff', '#ffffff', '#7ac0ff', [(1, '#ffffff')], '#7ac8ff', belly='#eef4ff', fluffy=True, sleepy=True)
     return p.im
 
 SCALE = {'yami': 0.9}
-IDS = ['ruri', 'chief', 'yoru', 'sora', 'yami', 'raika', 'lisa', 'neko', 'blue', 'purple', 'oz', 'serene', 'bada', 'nakhwa', 'mimi', 'queen']
+IDS = ['ruri', 'chief', 'yoru', 'sora', 'yami', 'raika', 'lisa', 'neko', 'blue', 'purple', 'oz', 'serene', 'bada', 'nakhwa', 'mimi', 'queen', 'cat_cheese', 'cat_bam', 'cat_cloud']
 if __name__ == '__main__':
     os.makedirs(DEST, exist_ok=True)
-    for cid in IDS:
+    for cid in sys.argv[1:] or IDS:                         # 인자를 주면 그 이미지만 생성
         im = build(cid)
         if cid in SCALE:                                    # 어린 캐릭터는 약간 작게 (발 위치 고정)
             k = SCALE[cid]; sm = im.resize((int(S * k), int(S * k)), Image.LANCZOS); im = Image.new('RGBA', (S, S), (0, 0, 0, 0)); im.paste(sm, ((S - sm.width) // 2, S - sm.height))

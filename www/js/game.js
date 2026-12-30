@@ -13,7 +13,7 @@ function loadImage(key, src) {
   img.onload = () => { IMAGES[key] = img; };
   img.src = src; // 없으면 조용히 무시
 }
-['ruri', ...NPC_ORDER].forEach(id => loadImage(id, `assets/characters/${id}.png`));
+['ruri', ...NPC_ORDER, ...CAT_ORDER].forEach(id => loadImage(id, `assets/characters/${id}.png`));
 OUTFIT_ORDER.forEach(id => loadImage('outfit_' + id, `assets/outfits/${id}.png`));
 
 // ---------- 유틸 ----------
@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { tut: 'new', collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, hide: null, told: {}, companions: [], placedRocks: {}, rockHalos: {}, holding: {}, marketSeed: Math.floor(Math.random() * 1e9), featherWeek: null, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { tut: 'new', collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, hide: null, told: {}, companions: [], placedRocks: {}, rockHalos: {}, cats: {}, holding: {}, marketSeed: Math.floor(Math.random() * 1e9), featherWeek: null, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try {
     const raw = JSON.parse(localStorage.getItem(SAVE_KEY)), s = Object.assign(freshSave(), raw);
@@ -146,8 +146,11 @@ function buildRegion(id) {
     const nz = NPCS[nid].zone ? zones.findIndex(z => z.id === NPCS[nid].zone) : -1;
     const inZ = c => nz < 0 || zoneOf[c[1]][c[0]] === nz;
     const spaced = c => npcs.every(n => Math.abs(n.x - c[0]) + Math.abs(n.y - c[1]) >= 4);
+    const spot = (def.npcSpots || {})[nid], away = (c, s) => Math.abs(c[0] - s[0]) + Math.abs(c[1] - s[1]);
     let pos;
-    if (NPCS[nid].near === 'hub') {   // 촌장: 시작 지점 근처
+    if (spot) {                        // 마을 데이터에 자리가 정해진 NPC
+      pos = npcCand.filter(spaced).sort((a, b) => away(a, spot) - away(b, spot))[0];
+    } else if (NPCS[nid].near === 'hub') {   // 촌장: 시작 지점 근처
       pos = reach.filter(c => inZ(c) && !taken.has(c[0] + ',' + c[1]) && !path[c[1]][c[0]] && Math.abs(hub[0] - c[0]) + Math.abs(hub[1] - c[1]) >= 3)
         .sort((a, b) => (Math.abs(hub[0] - a[0]) + Math.abs(hub[1] - a[1])) - (Math.abs(hub[0] - b[0]) + Math.abs(hub[1] - b[1])))[0];
     } else if (NPCS[nid].shore) {     // 물가(구역의 가장 서쪽)
@@ -197,6 +200,24 @@ function buildRegion(id) {
   // 바위마다 걸어갈 수 있는 옆 타일 하나에 돌멩이 자리
   const reachSet = new Set(reach.map(([x, y]) => x + ',' + y)), sr = mulberry32(hashStr(id + 'stone')), stones = [];
   for (const s of seats) { const c = stoneSpotNear(s, sr, k => reachSet.has(k) && !taken.has(k), gates); if (c) { stones.push(c); taken.add(c.x + ',' + c.y); } }
+  // 생선: 지형의 🐟 장식을 줍는 자리로 바꿈. 주운 뒤 보이지 않는 벽이 남지 않도록 장애물이 아니게 하고, 그 너머로 새로 갈 수 있는 곳도 이동 가능 타일에 포함
+  const fishes = [], walk4 = DIR8.slice(0, 4);
+  const spread = (x, y) => { const st = [[x, y]]; while (st.length) { const [a, b] = st.pop(), k = a + ',' + b; if (!inside(a, b) || solid[b][a] || reachSet.has(k)) continue; reachSet.add(k); for (const [dx, dy] of walk4) st.push([a + dx, b + dy]); } };
+  for (let more = true; more;) {
+    more = false;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (deco[y][x] !== FISH.icon || !walk4.some(([dx, dy]) => reachSet.has((x + dx) + ',' + (y + dy)))) continue;
+      deco[y][x] = null; solid[y][x] = false; fishes.push({ x, y }); taken.add(x + ',' + y); spread(x, y); more = true;
+    }
+  }
+  // 고양이: 다른 배치가 모두 끝난 뒤 별도 난수로, 서로 멀리 떨어진 곳에. x,y: 현재 위치(칸, 소수), hx,hy: 집, tx,ty: 걸어가는 칸
+  const ctr = mulberry32(hashStr(id + 'cat')), cats = [], md = (a, x, y) => Math.abs(a.x - x) + Math.abs(a.y - y);
+  const catIds = CAT_ORDER.filter(c => CATS[c].region === id), cCand = !catIds.length ? [] : reach.filter(([x, y]) => x > 2 && y > 4 && x < w - 3 && y < h - 3 && !taken.has(x + ',' + y) && !path[y][x] && gates.every(g => md(g, x, y) >= 4) && Math.abs(spawn[0] - x) + Math.abs(spawn[1] - y) >= 4 && npcs.every(n => md(n, x, y) >= 4));
+  for (let i = cCand.length - 1; i > 0; i--) { const j = Math.floor(ctr() * (i + 1)); [cCand[i], cCand[j]] = [cCand[j], cCand[i]]; }
+  for (const cid of catIds) {
+    const pos = [16, 12, 8, 4, 1].map(d => cCand.find(([x, y]) => cats.every(c => md(c, x, y) >= d))).find(Boolean);
+    if (pos) cats.push({ id: cid, x: pos[0], y: pos[1], hx: pos[0], hy: pos[1], tx: pos[0], ty: pos[1], wait: ctr() * 4, moving: false, flip: false });
+  }
   for (const r of save.placedRocks[id] || []) { rocks.push(r); seats.push(r); if (r.stone) stones.push(r.stone); }
 
   // 바닥 색 / 잔무늬 (그릴 때 보이는 타일만 그림)
@@ -208,7 +229,7 @@ function buildRegion(id) {
     gcol[y][x] = isWater(x, y) ? ['#4f93c6', '#4a8cc0'][(x + y) % 2] : path[y][x] ? z.path : z.ground[(x + y) % 2];
     if (!path[y][x] && gr() < 0.12) speck[y][x] = [gr() * 30, gr() * 30];
   }
-  return (mapCache[id] = { def, w, h, solid, deco, gcol, speck, zoneOf, zones, stars, gates, npcs: npcs.filter(n => !save.companions.includes(n.id)), npcsAll: npcs, fruits, flowers, rocks, seats, stones, reachSet, spawn });
+  return (mapCache[id] = { def, w, h, solid, deco, gcol, speck, zoneOf, zones, stars, gates, npcs: npcs.filter(n => !save.companions.includes(n.id)), npcsAll: npcs, fruits, flowers, rocks, seats, stones, fishes, cats, reachSet, spawn });
 }
 
 // 이모지 스프라이트 캐시 (매 프레임 fillText 하지 않도록)
@@ -240,6 +261,7 @@ const canvas = $('game'), ctx = canvas.getContext('2d');
 let region, map, player, camera = { x: 0, y: 0 }, fade = 0, fadeDir = 0, fadeCb = null;
 let particles = [], paused = false, time = 0, gateMsgAt = 0;
 const keys = {};
+let gateHold = null;        // 방금 나온 문. 이동 키를 한 번 떼거나 멀어질 때까지 막아 두어, 키를 누른 채로 두 마을을 끝없이 오가는 것을 방지
 
 let curZone = -1;
 const zoneIndexAt = (px, py) => { const tx = Math.floor(px / TILE), ty = Math.floor(py / TILE); return map.zoneOf[ty] && map.zoneOf[ty][tx] !== undefined ? map.zoneOf[ty][tx] : -1; };
@@ -250,7 +272,7 @@ function trackZone() {      // 구역이 바뀌면 이름 표시
 }
 function enterRegion(id, spawnTile, announce = true) {
   if (hs) { endHide(); toast('🐾 다른 곳으로 이동해서 숨바꼭질이 끝났어요'); }
-  save.region = id; region = id; map = buildRegion(id);
+  save.region = id; region = id; map = buildRegion(id); gateHold = null;
   const [sx, sy] = spawnTile || map.spawn;
   player = { x: (sx + 0.5) * TILE, y: (sy + 0.5) * TILE, face: [0, 1], walk: 0 };
   curZone = zoneIndexAt(player.x, player.y);
@@ -263,7 +285,7 @@ function travel(gate) {
   startFade(() => {
     const dest = buildRegion(to);
     const back = dest.gates.find(g => g.to === from);
-    enterRegion(to, back ? back.spawn : null);
+    enterRegion(to, back ? back.spawn : null); gateHold = back || null;
     sfx(520, .12, 'triangle');
   });
 }
@@ -323,7 +345,7 @@ $('narration-ok').onclick = closeNarration;
 
 // ---------- UI ----------
 let toastTimer, bannerTimer;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400); }
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.toggle('up', dialogOpen()); t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400); }
 function showBanner(msg) { const b = $('banner'); b.textContent = msg; b.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), 2200); }
 function updateHud() {
   const t = totalStars();
@@ -419,12 +441,12 @@ function blocked(px, py) {
     const tx = Math.floor((px + ox * RADIUS) / TILE), ty = Math.floor((py + oy * RADIUS) / TILE);
     if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h || map.solid[ty][tx]) return true;
     const g = map.gates.find(g => g.x === tx && g.y === ty);
-    if (g && !isOpen(g.to)) return true;   // 잠긴 문은 통과 불가
+    if (g && (!isOpen(g.to) || g === gateHold)) return true;   // 잠긴 문, 방금 나온 문은 통과 불가
   }
   return false;
 }
 function update(dt) {
-  time += dt; updateTut(dt);
+  time += dt; updateTut(dt); updatePetHover();
   if (fadeDir) {
     fade += fadeDir * dt * 4;
     if (fade >= 1 && fadeDir > 0) { fade = 1; fadeDir = -1; fadeCb && fadeCb(); }
@@ -435,9 +457,10 @@ function update(dt) {
   if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden') || !$('timeslip').classList.contains('hidden') || monteOpen() || tutModalOpen()) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
   if (hs) updateHide(dt);
   if (hs && hs.phase === 'count') return;          // 셋을 세는 동안은 움직이지 않음
-  advanceTime(dt); updatePet(dt); updateFollowers(dt); if (!hs) checkPairScenes();
+  advanceTime(dt); updatePet(dt); updateFollowers(dt); updateCats(dt); if (!hs) checkPairScenes();
   if (sit) { advanceTime(dt * SIT_TIME_MUL); if (gaze) updateBirds(dt); if (keys.up || keys.down || keys.left || keys.right) standUp(); else { updateNearNpc(); return; } }
   let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+  if (gateHold && ((!dx && !dy) || Math.hypot((gateHold.x + .5) * TILE - player.x, (gateHold.y + .5) * TILE - player.y) > TILE * 2.5)) gateHold = null;
   if (dx || dy) {
     const l = Math.hypot(dx, dy); dx /= l; dy /= l; player.face = [dx, dy]; player.walk += dt * 10;
     const sp = SPEED * (buffOn('apple') ? 1.3 : 1), nx = player.x + dx * sp * dt, ny = player.y + dy * sp * dt;
@@ -586,6 +609,7 @@ function render() {
   const mw = map.w * TILE * z, mh = map.h * TILE * z;
   const cx = mw <= W ? (mw - W) / 2 : Math.max(0, Math.min(mw - W, player.x * z - W / 2));
   const cy = mh <= H ? (mh - H) / 2 : Math.max(0, Math.min(mh - H, player.y * z - H / 2));
+  camera.x = cx / z; camera.y = cy / z;      // 화면 좌표 → 맵 좌표 변환용 (콩콩이 클릭)
   ctx.fillStyle = '#0d1020'; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.translate(-cx, -cy); ctx.scale(z, z);
   drawMap(cx / z, cy / z, W / z, H / z);
@@ -617,6 +641,8 @@ function render() {
   map.fruits.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 14, draw: () => drawFruitSpot(f, i) }));
   map.flowers.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 8, draw: () => drawFlowerSpot(f, i) }));
   map.stones.forEach(s => { if (stoneReady(s)) actors.push({ y: (s.y + 0.5) * TILE, draw: () => drawStone(s) }); });
+  map.fishes.forEach(s => { if (fishReady(s)) actors.push({ y: (s.y + 0.5) * TILE, draw: () => drawFish(s) }); });
+  map.cats.forEach(c => actors.push({ y: (c.y + 0.5) * TILE + 14, draw: () => drawCat(c) }));
   map.rocks.forEach(r => actors.push({ y: (r.y + 0.5) * TILE - 4, draw: () => drawRock(r) }));
   haloList().forEach(k => actors.push({ y: (+k.split(',')[1] + .5) * TILE - 3, draw: () => drawRockHalo(k) }));
   followers.forEach(f => { if (f.reg === region) actors.push({ y: f.y + 14, draw: () => drawFollower(f) }); });
@@ -669,23 +695,23 @@ function portraitFor(speakerId) {     // 대화창 얼굴: 루리는 착용한 �
     return (portraitCache[key] = c.toDataURL());
   } catch { return plain; }
 }
-function drawChar(id, x, footY, flip, bob, label, fallback) {
+function drawChar(id, x, footY, flip, bob, label, fallback, size = SPRITE) {
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, footY, 16, 6, 0, 0, 7); ctx.fill();
   const im = IMAGES[id];
   if (im) {
     ctx.save(); ctx.translate(x, 0); if (flip) ctx.scale(-1, 1);
-    const L = id === 'ruri' ? equippedLayers() : null, dy = footY - SPRITE + 4 - bob;
-    if (L) L.back.forEach(i => ctx.drawImage(i, -SPRITE / 2, dy, SPRITE, SPRITE));
-    ctx.drawImage(im, -SPRITE / 2, dy, SPRITE, SPRITE);
-    if (L) L.front.forEach(i => ctx.drawImage(i, -SPRITE / 2, dy, SPRITE, SPRITE));
-    else if (save.holding[id] && IMAGES.outfit_stone_candy) { if (HOLD_LEFT.includes(id)) ctx.scale(-1, 1); ctx.drawImage(IMAGES.outfit_stone_candy, -SPRITE / 2, dy, SPRITE, SPRITE); }
+    const L = id === 'ruri' ? equippedLayers() : null, dy = footY - size + 4 - bob;
+    if (L) L.back.forEach(i => ctx.drawImage(i, -size / 2, dy, size, size));
+    ctx.drawImage(im, -size / 2, dy, size, size);
+    if (L) L.front.forEach(i => ctx.drawImage(i, -size / 2, dy, size, size));
+    else if (save.holding[id] && IMAGES.outfit_stone_candy) { if (HOLD_LEFT.includes(id)) ctx.scale(-1, 1); ctx.drawImage(IMAGES.outfit_stone_candy, -size / 2, dy, size, size); }
     ctx.restore();
   } else {                                      // 이미지가 없을 때의 임시 도형
     ctx.fillStyle = fallback || '#888'; ctx.beginPath(); ctx.arc(x, footY - 22 - bob, 18, 0, 7); ctx.fill();
     ctx.fillStyle = '#ffe3c8'; ctx.beginPath(); ctx.arc(x, footY - 20 - bob, 13, 0, 7); ctx.fill();
   }
   ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = '#fff';
-  const ly = footY - SPRITE + 2 - bob - (id === 'ruri' && save.equipped.head === 'halo' ? 9 : 0);   // 머리 위 헤일로를 가리지 않게
+  const ly = footY - size + 2 - bob - (id === 'ruri' && save.equipped.head === 'halo' ? 9 : 0);   // 머리 위 헤일로를 가리지 않게
   ctx.strokeText(label, x, ly); ctx.fillText(label, x, ly);
 }
 let facingLeft = false;
@@ -730,46 +756,78 @@ function updateNearNpc() {
     if (!fruitReady(i)) { if (d < id) { id = d; idle = { fruit: { f, i } }; } }
     else if (d < fd) { fd = d; bf = { f, i }; }
   });
-  nearPet = false; nearFlower = null; nearRock = null; nearStone = null;
+  nearPet = false; nearFlower = nearRock = nearStone = nearFish = nearCat = null;
   $('btn-sky').classList.toggle('hidden', !sit); $('btn-sky').textContent = gaze ? '👀 그만 보기' : '☁️ 하늘 바라보기';
   if (sit) { nearNpc = null; nearFruit = null; nearFollower = null; $('interact-hint').textContent = gaze ? '👀 Space / E : 그만 보기 · 이동 : 일어나기' : '🪨 Space / E / 이동 : 일어나기'; $('interact-hint').classList.remove('hidden'); $('btn-act').classList.add('near'); return; }
   nearFruit = bf && (!best || fd < bd) ? bf : null;     // NPC와 나무가 둘 다 가까우면 더 가까운 쪽
   if (nearFruit) nearNpc = null;
-  if (!nearNpc && !nearFruit) {
-    let bd2 = TILE * 1.1 * mul, rd = TILE * 1.4 * mul;
-    map.flowers.forEach((f, i) => { const d = Math.hypot((f.x + 0.5) * TILE - player.x, (f.y + 0.5) * TILE - player.y); if (!flowerReady(i)) { if (d < Math.min(id, TILE * 1.1 * mul)) { id = d; idle = { flower: { f, i } }; } } else if (d < bd2) { bd2 = d; nearFlower = { f, i }; } });
-    for (const s of map.seats) { const d = Math.hypot((s.x + 0.5) * TILE - player.x, (s.y + 0.5) * TILE - player.y); if (d < rd) { rd = d; nearRock = s; } }
-    let sd = TILE * 1.1 * mul;
-    for (const s of map.stones) { const d = Math.hypot((s.x + 0.5) * TILE - player.x, (s.y + 0.5) * TILE - player.y); if (d < sd && stoneReady(s)) { sd = d; nearStone = s; } }
-    const m = Math.min(nearFlower ? bd2 : Infinity, nearRock ? rd : Infinity, nearStone ? sd : Infinity);   // 셋 중 가장 가까운 것만
-    if (nearFlower && bd2 > m) nearFlower = null; if (nearStone && (sd > m || nearFlower)) nearStone = null; if (nearRock && (rd > m || nearFlower || nearStone)) nearRock = null;
+  if (!nearNpc && !nearFruit) {      // 꽃 · 돌멩이 · 생선 · 고양이 · 바위 중 가장 가까운 것 하나만
+    let nd = Infinity, set = null;
+    const dist = o => Math.hypot((o.x + 0.5) * TILE - player.x, (o.y + 0.5) * TILE - player.y);
+    const cand = (list, r, ok, pick) => list.forEach((o, i) => { const d = dist(o); if (d < TILE * r * mul && d < nd && ok(o, i)) { nd = d; set = () => pick(o, i); } });
+    cand(map.flowers, 1.1, (f, i) => flowerReady(i), (f, i) => { nearFlower = { f, i }; });
+    cand(map.stones, 1.1, stoneReady, s => { nearStone = s; });
+    cand(map.fishes, 1.2, fishReady, s => { nearFish = s; });
+    cand(map.cats, 1.4, () => true, c => { nearCat = c; });
+    cand(map.seats, 1.4, () => true, s => { nearRock = s; });
+    if (set) set();
+    map.flowers.forEach((f, i) => { const d = dist(f); if (d < Math.min(id, TILE * 1.1 * mul) && !flowerReady(i)) { id = d; idle = { flower: { f, i } }; } });
   }
   nearFollower = null;
-  if (!nearNpc && !nearFruit && !nearFlower && !nearStone && !nearRock) { let fd = TILE * 1.4 * mul; for (const f of followers) { const d = Math.hypot(f.x - player.x, f.y - player.y); if (f.reg === region && d < fd) { fd = d; nearFollower = f; } } }
-  if (!nearNpc && !nearFruit && !nearFlower && !nearStone && !nearRock && !nearFollower && pet.reg === region && Math.hypot(pet.x - player.x, pet.y - player.y) < TILE * 1.4) nearPet = true;
-  if (idle && !nearNpc && !nearFruit && !nearFlower && !nearStone && !nearRock && !nearFollower && !nearPet) { nearFruit = idle.fruit || null; nearFlower = idle.flower || null; }
+  const none = () => !(nearNpc || nearFruit || nearFlower || nearStone || nearRock || nearFish || nearCat || nearFollower);
+  if (none()) { let fd = TILE * 1.4 * mul; for (const f of followers) { const d = Math.hypot(f.x - player.x, f.y - player.y); if (f.reg === region && d < fd) { fd = d; nearFollower = f; } } }
+  if (idle && none()) { nearFruit = idle.fruit || null; nearFlower = idle.flower || null; }
   if (hs) {      // 숨바꼭질 중에는 콩콩이를 찾는 것이 최우선
     nearPet = hs.phase === 'seek' && hideDist() < 1.7;
-    if (nearPet) nearNpc = nearFruit = nearFlower = nearStone = nearRock = nearFollower = null;
+    if (nearPet) nearNpc = nearFruit = nearFlower = nearStone = nearRock = nearFish = nearCat = nearFollower = null;
   }
-  const h = $('interact-hint'), target = nearNpc || nearFruit || nearFlower || nearStone || nearRock || nearFollower || nearPet;
-  h.classList.toggle('hidden', !target);
+  const h = $('interact-hint'), target = !none() || nearPet;
+  h.classList.toggle('hidden', !target && !petHover);
   if (nearNpc) h.textContent = `💬 Space / E : ${NPCS[nearNpc.id].name}와(과) 대화`;
   else if (nearFlower) { const ic = FLOWERS[SEASONS[cal.season].id].icon; h.textContent = flowerReady(nearFlower.i) ? `${ic} Space / E : 꽃 채집` : '🌱 꽃이 다시 자라는 중'; }
   else if (nearStone) h.textContent = '🪨 Space / E : 돌멩이 줍기';
   else if (nearRock) h.textContent = '🪨 Space / E : 바위에 앉기';
   else if (nearFollower) h.textContent = `💬 Space / E : ${NPCS[nearFollower.id].name}와(과) 대화 (동행 중)`;
-  else if (nearPet && hs) h.textContent = '❗ Space / E : 콩콩이 찾았다!';
-  else if (nearPet) h.textContent = '🐾 Space / E : 콩콩이와 놀기';
+  else if (nearFish) h.textContent = `${FISH.icon} Space / E : ${FISH.name} 줍기`;
+  else if (nearCat) h.textContent = `🐱 Space / E : ${CATS[nearCat.id].name}와 놀기`;
+  else if (nearPet) h.textContent = '❗ Space / E / 클릭 : 콩콩이 찾았다!';
   else if (nearFruit) { const fr = FRUITS[nearFruit.f.fruit]; h.textContent = fruitReady(nearFruit.i) ? `${fr.icon} Space / E : ${fr.name} 채집` : `🌱 ${fr.name} 나무 (열매가 다시 자라는 중)`; }
+  else if (petHover) h.textContent = '🐾 클릭 : 콩콩이와 놀기';
   $('btn-act').classList.toggle('near', !!target);
 }
-canvas.addEventListener('pointerdown', () => { if (concert) concertWave(); });
 function tryInteract() {
   if (paused || tutModalOpen() || narrationOpen() || dialogOpen() || (hs && hs.phase === 'count')) return;
   if (sit) { if (gaze) { gaze = false; updateNearNpc(); return; } return standUp(); }
-  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i); else if (nearFlower) gatherFlower(nearFlower.i); else if (nearStone) gatherStone(nearStone); else if (nearRock) sitRock(nearRock); else if (nearFollower) startTalk(nearFollower.id); else if (nearPet) hs ? foundPet() : startTalk('kongkong');
+  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i); else if (nearFlower) gatherFlower(nearFlower.i); else if (nearStone) gatherStone(nearStone); else if (nearFish) pickFish(nearFish); else if (nearCat) startCat(nearCat.id); else if (nearRock) sitRock(nearRock); else if (nearFollower) startTalk(nearFollower.id); else if (nearPet) foundPet();
 }
+
+// ---------- 콩콩이 클릭 ----------
+// 콩콩이와의 대화는 콩콩이를 직접 클릭/터치해야 열림(Space/E 로는 열리지 않음). 숨바꼭질 중에는 가까이 간 뒤 숨은 자리를 클릭해도 찾을 수 있음
+let mouse = null, petHover = false, petPress = null;      // mouse: 마우스의 화면 좌표, petPress: 콩콩이 위에서 누르기 시작한 포인터
+const canClickPet = () => !paused && !concert && !gaze && !dialogOpen() && !narrationOpen() && !tutModalOpen() && pet.reg === region && (!hs || nearPet);
+function petHit(cx, cy, pad) {
+  const r = canvas.getBoundingClientRect(), x = cx - r.left + camera.x, y = cy - r.top + camera.y;
+  if (hs) return Math.abs(x - (hs.x + .5) * TILE) < TILE * .5 + pad && Math.abs(y - hs.y * TILE) < TILE + pad;      // 숨은 장식과 그 위로 내민 얼굴
+  return ((x - pet.x) / (44 + pad)) ** 2 + ((y - pet.y + 1) / (18 + pad)) ** 2 <= 1;                               // 그림에서 몸과 팔이 차지하는 타원
+}
+function updatePetHover() {
+  const on = !!mouse && canClickPet() && petHit(mouse.x, mouse.y, 3);
+  if (on !== petHover) { petHover = on; canvas.style.cursor = on ? 'pointer' : ''; }
+}
+canvas.addEventListener('pointerdown', e => {
+  if (concert) return concertWave();
+  petPress = e.button === 0 && canClickPet() && petHit(e.clientX, e.clientY, e.pointerType === 'mouse' ? 3 : 12) ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+});
+canvas.addEventListener('pointerup', e => {
+  const p = petPress; if (!p || p.id !== e.pointerId) return; petPress = null;
+  if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 30 || !canClickPet()) return;
+  if (hs) return foundPet();
+  $('btn-sky').classList.add('hidden'); startTalk('kongkong');      // 앉은 채로도 놀 수 있음 (하늘 버튼은 대화가 끝나면 다시 나옴)
+});
+canvas.addEventListener('pointercancel', () => { petPress = null; });
+canvas.addEventListener('pointermove', e => { mouse = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; });
+canvas.addEventListener('pointerleave', () => { mouse = null; });
+canvas.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });   // 터치 뒤에 따라오는 클릭이 방금 열린 대화창 버튼을 누르지 않게
 
 // ---------- 길거리 꽃 채집 / 바위에 앉기 ----------
 const flowerKey = i => `${region}:f${i}`;
@@ -791,12 +849,79 @@ function gatherStone(s) {
   save.inventory.stone = count('stone') + 1; save.fruitReady[stoneKey(s)] = save.gt + STONE_REGROW_SEC * GAME_MIN_PER_REAL_SEC;
   persist(); updateHud(); updateNearNpc(); sfx(360, .1, 'triangle'); toast(`${STONE.icon} ${STONE.name} +1`);
 }
+// ---------- 생선 / 고양이 (고양이들의 마을, 설정과 대사는 cats.js) ----------
+const fishKey = s => `${region}:fish${s.x},${s.y}`;
+const fishReady = s => fruitRdy(fishKey(s)) <= save.gt;
+function pickFish(s) {
+  if (!fishReady(s)) return;
+  if (count('fish') >= FRUIT_MAX) return toast(`${FISH.icon} ${FISH.name}을 더 들 수 없어요 (최대 ${FRUIT_MAX}마리)`);
+  const first = !save.events.fish; save.events.fish = true;
+  save.inventory.fish = count('fish') + 1; save.fruitReady[fishKey(s)] = save.gt + FISH_REGROW_SEC * GAME_MIN_PER_REAL_SEC;
+  persist(); updateHud(); updateNearNpc(); sfx(620, .12, 'triangle');
+  toast(first ? `${FISH.icon} ${FISH.name}을 주웠어요! 마을의 고양이들에게 줄 수 있어요` : `${FISH.icon} ${FISH.name} +1 (${count('fish')}마리)`);
+}
+function drawFish(s) {
+  const x = (s.x + 0.5) * TILE, y = (s.y + 0.5) * TILE + 10, flap = Math.max(0, Math.sin(time * 2 + s.x * 1.3 + s.y * 2.1)) ** 8, z = TILE * .84;   // 가끔 파닥
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(x, y + 5, 15 - flap * 4, 5 - flap, 0, 0, 7); ctx.fill();
+  ctx.save(); ctx.translate(x, y - z * .3 - flap * 7); ctx.rotate(Math.sin(time * 26) * .2 * flap); ctx.drawImage(emojiSprite(FISH.icon), -z / 2, -z / 2, z, z); ctx.restore();
+  if (nearFish === s && !dialogOpen()) { ctx.font = `${TILE * .4}px serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#000'; ctx.fillText('✋', x, y - TILE * .85 + Math.sin(time * 5) * 3); }
+}
+const CAT_SPEED = .9, CAT_ROAM = 3;       // 걷는 속도(칸/초), 집에서 돌아다니는 범위(칸)
+function updateCats(dt) {
+  for (const c of map.cats) {
+    const px = (c.x + .5) * TILE; c.moving = false;
+    if (Math.hypot(px - player.x, (c.y + .5) * TILE - player.y) < TILE * 2.2) { c.flip = player.x < px; c.wait = Math.max(c.wait, 1); continue; }   // 루리가 가까이 오면 멈춰서 바라봄
+    if ((c.wait -= dt) > 0) continue;
+    const dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy), step = CAT_SPEED * dt;
+    if (d > step) { c.x += dx / d * step; c.y += dy / d * step; c.moving = true; if (Math.abs(dx) > .05) c.flip = dx < 0; continue; }
+    c.x = c.tx; c.y = c.ty; if (Math.random() < .5) c.wait = 1.5 + Math.random() * 4;
+    const busy = new Set([...map.npcs, ...map.fruits, ...map.flowers, ...map.stones, ...map.seats, ...map.fishes, ...map.stars, ...map.gates].map(o => o.x + ',' + o.y));
+    const next = DIR8.slice(0, 4).map(([a, b]) => [c.tx + a, c.ty + b]).filter(([x, y]) => map.reachSet.has(x + ',' + y) && !busy.has(x + ',' + y) && Math.abs(x - c.hx) <= CAT_ROAM && Math.abs(y - c.hy) <= CAT_ROAM);
+    if (next.length) [c.tx, c.ty] = pickOf(next);
+  }
+}
+function drawCat(c) {
+  const x = (c.x + .5) * TILE, y = (c.y + .5) * TILE + 14, hop = c.moving ? Math.abs(Math.sin(time * 9 + c.hx)) * 4 : Math.sin(time * 1.8 + c.hx) * 1.2, size = SPRITE * .84;
+  drawChar(c.id, x, y, c.flip, hop, CATS[c.id].name + ((save.cats[c.id] || {}).met ? '' : ' ❔'), '#c88', size);
+  if (nearCat === c && !dialogOpen()) { ctx.font = `${TILE * 0.5}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000'; ctx.fillText('💬', x + size * .55, y - size + 2 + Math.sin(time * 5) * 3); }
+}
+const catOf = id => save.cats[id] || (save.cats[id] = { met: false, fed: 0, piece: false });
+const catFish = id => { const n = catOf(id).fed; return Array.from({ length: FISH_PER_PIECE }, (_, i) => `<span${i < n ? '' : ' style="filter:grayscale(1);opacity:.3"'}>${FISH.icon}</span>`).join(''); };   // 대화창 이름 옆의 진행 표시 (남은 횟수는 흐리게)
+function startCat(id) {
+  const n = CATS[id], c = catOf(id), first = !c.met;
+  dlg = { npcId: id, last: null }; $('dialog').classList.remove('hidden'); $('interact-hint').classList.add('hidden');
+  if (first) { c.met = true; persist(); }
+  sfx(first ? 760 : 700, .15, 'triangle'); gainText(0); say(id, n.name, first ? n.intro : pickOf(n.greet), null, () => catMenu());
+}
+function catMenu() {
+  const id = dlg.npcId, n = CATS[id];
+  say('ruri', '루리', `${n.name}와 뭘 할까?`, [
+    { label: `${FISH.icon} 생선 주기 (${count('fish')}마리)`, fn: () => feedCat() },
+    { label: '🤚 쓰다듬기', fn: () => { sfx(820, .12, 'triangle'); say(id, n.name, pickOf(n.pat), null, () => catMenu()); } },
+    { label: '👋 또 올게!', fn: () => closeDialog() },
+  ]);
+}
+function feedCat() {
+  const id = dlg.npcId, n = CATS[id], c = catOf(id);
+  if (count('fish') < 1) return say('ruri', '루리', '(생선이 없네… 마을 곳곳에 떨어져 있으니 주워 오자!)', null, () => catMenu());
+  save.inventory.fish = count('fish') - 1; c.fed++;
+  const gift = !c.piece && c.fed >= FISH_PER_PIECE;      // 꼬리 조각은 한 마리당 한 번만
+  if (gift) { c.piece = true; save.inventory.tail_piece = count('tail_piece') + 1; }
+  persist(); updateHud(); sfx(1000, .2, 'triangle');
+  say(id, n.name, `${FISH.icon} ${pickOf(n.eat)}${c.piece ? '' : `\n(생선 ${c.fed}/${FISH_PER_PIECE})`}`, null, () => gift ? catGift(id) : catMenu());
+}
+function catGift(id) {
+  const n = CATS[id], k = count('tail_piece');
+  sfx(1200, .3, 'triangle'); toast(`🐾 ${n.pieceName} 꼬리 조각을 받았어요! (${k}/${TAIL_PIECES})`);
+  say(id, n.name, n.piece, null, () => say('ruri', '루리', k >= TAIL_PIECES ? '꼬리 조각을 모두 모았어! 리사의 작업대에서 고양이 꼬리 장식을 만들 수 있을 거야!'
+    : `이건… 고양이 꼬리 장식의 조각이잖아? 고마워, ${n.name}! 다른 고양이들에게서도 모아서 리사의 작업대로 가져가 보자. (${k}/${TAIL_PIECES})`, null, () => catMenu()));
+}
 const canBuild = () => !paused && !sit && !concert && !dialogOpen() && !narrationOpen();
 function placeRock() {        // 바라보는 쪽 타일부터, 막혀 있으면 주변 타일에 설치
   if (count('rock') < 1 || !canBuild()) return;
   const list = save.placedRocks[region] = save.placedRocks[region] || [];
   if (list.length >= PLACED_ROCK_MAX) return toast(`이 지역에는 인공 바위를 더 놓을 수 없어요 (최대 ${PLACED_ROCK_MAX}개)`);
-  const used = new Set([...map.stars, ...map.npcsAll, ...map.fruits, ...map.flowers, ...map.seats, ...map.stones].map(o => o.x + ',' + o.y));
+  const used = new Set([...map.stars, ...map.npcsAll, ...map.fruits, ...map.flowers, ...map.seats, ...map.stones, ...map.fishes].map(o => o.x + ',' + o.y));
   const free = k => map.reachSet.has(k) && !used.has(k);
   const px = Math.floor(player.x / TILE), py = Math.floor(player.y / TILE), front = [Math.round(player.face[0]), Math.round(player.face[1])];
   const t = [front, ...DIR8].map(([dx, dy]) => ({ x: px + dx, y: py + dy })).find(t => !(t.x === px && t.y === py) && free(t.x + ',' + t.y) && map.gates.every(g => Math.abs(g.x - t.x) + Math.abs(g.y - t.y) >= 3));
@@ -959,7 +1084,7 @@ function drawRock(r) {
 }
 
 // ---------- 과일 채집 / 가방 / 버프 ----------
-let nearFollower = null, nearFruit = null, nearPet = false, nearFlower = null, nearRock = null, nearStone = null, sit = null, gaze = false, birds = [];
+let nearFollower = null, nearFruit = null, nearPet = false, nearFlower = null, nearRock = null, nearStone = null, nearFish = null, nearCat = null, sit = null, gaze = false, birds = [];
 const pet = { x: 0, y: 0, reg: null, flip: false, moving: false };
 // ---------- 동행 NPC ----------
 let followers = [], lastScene = {};
@@ -1020,7 +1145,7 @@ function updatePet(dt) {
   else if (d > 6) { const sp = Math.min(d * 5, 240) * dt; pet.x += (tx - pet.x) / d * sp; pet.y += (ty - pet.y) / d * sp; if (Math.abs(tx - pet.x) > 3) pet.flip = tx < pet.x; }
 }
 // ---------- 콩콩이와 숨바꼭질 ----------
-// 루리가 셋을 세는 동안 콩콩이가 현재 지역의 나무·집 같은 장식 뒤에 숨음 → HIDE_SEC 안에 가까이 가서 Space/E 로 찾기
+// 루리가 셋을 세는 동안 콩콩이가 현재 지역의 나무·집 같은 장식 뒤에 숨음 → HIDE_SEC 안에 가까이 가서 Space/E 또는 클릭으로 찾기
 let hs = null;            // { phase: 'count' | 'seek', t(남은 초), x, y(장식 타일), ic }
 function hideSpot() {     // 걸어서 갈 수 있는 거리(칸)가 HIDE_MIN~HIDE_MAX 인 자리 옆의 장식
   const start = [Math.floor(player.x / TILE), Math.floor(player.y / TILE)], dist = new Map([[start.join(), 0]]), q = [start], near = [], far = [];
@@ -1043,6 +1168,7 @@ function hideAsk() {
   ]);
 }
 function startHide() {
+  if (sit) standUp();
   const s = hideSpot();
   if (!s) return say('kongkong', NPCS.kongkong.name, '콩… (숨을 곳이 마땅치 않은가 보다. 다른 곳에서 해 보자)', null, () => menu(false));
   closeDialog(); for (const k in keys) keys[k] = false;
@@ -1091,7 +1217,7 @@ function drawPet() {
   ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(pet.x, pet.y + 14, 15 - hop * .4, 5, 0, 0, 7); ctx.fill();
   if (!im) { ctx.font = `${TILE * .6}px serif`; ctx.textAlign = 'center'; ctx.fillText('⭐', pet.x, pet.y - hop); return; }
   ctx.save(); ctx.translate(pet.x, 0); if (pet.flip) ctx.scale(-1, 1); ctx.drawImage(im, -s / 2, pet.y + 14 - s - hop + 2, s, s); ctx.restore();
-  if (nearPet && !dialogOpen()) { ctx.font = `${TILE * .5}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000'; ctx.fillText('💬', pet.x + s * .35, pet.y - s * .45 + Math.sin(time * 5) * 3); }
+  if (petHover && !dialogOpen()) { ctx.font = `${TILE * .5}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000'; ctx.fillText('💬', pet.x + s * .35, pet.y - s * .45 + Math.sin(time * 5) * 3); }
 }
 const buffs = {};                                   // 과일 id -> 끝나는 게임 시간(초)
 const buffOn = id => (buffs[id] || 0) > time;
@@ -1125,6 +1251,11 @@ function drinkJuice(k) {
   persist(); updateHud(); sfx(1040, .2, 'triangle');
   toast(`${j.icon} 꿀꺽꿀꺽! ${j.name}를 마셨어요 — ${j.fruits.map(f => FRUITS[f].buff).join(' + ')} (${JUICE_BUFF_SEC}초)`);
 }
+function tailPieceHtml() {      // 꼬리 조각 모으기 현황 (생선을 한 번이라도 준 뒤부터, 장식을 만들 때까지)
+  if (save.wardrobe.cat_tail || !Object.values(save.cats).some(c => c.fed)) return '';
+  const st = CAT_ORDER.map(id => { const c = save.cats[id]; return !c || !c.met ? '???' : `${CATS[id].name} ${c.piece ? '✔' : `${c.fed}/${FISH_PER_PIECE}`}`; }).join(' · ');
+  return `<li><span class="ic">🐾</span><span class="nm">고양이 꼬리 조각 × ${count('tail_piece')}/${TAIL_PIECES}<small>${st}<br>다 모으면 리사의 작업대에서 장식을 만들 수 있어요</small></span><button disabled>재료</button></li>`;
+}
 function renderInv() {
   $('hud-fruit').textContent = FRUIT_ORDER.map(f => `${FRUITS[f].icon}${count(f)}`).join(' ');
   $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('') +
@@ -1133,6 +1264,7 @@ function renderInv() {
     (count('feather') ? `<li><span class="ic">🪶</span><span class="nm">퀸의 깃털 × ${count('feather')}<small>산 가격 🪙 ${featherInfo(cal.week).buy} · 토요일까지 촌장의 상점에서 팔 수 있어요 (시세는 오전·오후에 바뀌어요)</small></span><button disabled>판매용</button></li>` : '') +
     (count('feather_faded') ? `<li><span class="ic" style="filter:grayscale(1) opacity(.5)">🪶</span><span class="nm">빛바랜 깃털 × ${count('feather_faded')}<small>한 주가 지나 팔 수 없게 된 깃털 · 리사의 작업대에서 헤일로 재료로 쓸 수 있어요</small></span><button data-trash="feather_faded">버리기</button></li>` : '') +
     (count('stone') ? `<li><span class="ic">${STONE.icon}</span><span class="nm">${STONE.name} × ${count('stone')}<small>선물하거나 팔 수 있어요 · 리사의 작업대에서 ${STONES_PER_ROCK}개로 인공 바위 제작</small></span><button disabled>선물/판매</button></li>` : '') +
+    (count('fish') ? `<li><span class="ic">${FISH.icon}</span><span class="nm">${FISH.name} × ${count('fish')}<small>고양이들의 마을에 사는 고양이들에게 줄 수 있어요</small></span><button disabled>고양이용</button></li>` : '') + tailPieceHtml() +
     (count('rock') || Object.values(save.placedRocks).some(l => l.length) ? `<li><span class="ic">${ROCK_ITEM.icon}</span><span class="nm">${ROCK_ITEM.name} × ${count('rock')}<small>이 지역에 설치 ${(save.placedRocks[region] || []).length}/${PLACED_ROCK_MAX} · 바라보는 쪽에 놓아요</small></span><button data-rock="place" ${count('rock') ? '' : 'disabled'}>설치</button><button data-rock="pickup" ${(save.placedRocks[region] || []).length ? '' : 'disabled'}>회수</button></li>` : '') +
     (count('halo') || Object.values(save.rockHalos).some(l => l.length) ? `<li><span class="ic">😇</span><span class="nm">헤일로 × ${count('halo')}<small>가까운 바위에 씌울 수 있어요 (이 지역 ${haloList().length}개) · 루리가 쓰려면 옷장에서</small></span><button data-halo="put" ${count('halo') ? '' : 'disabled'}>씌우기</button><button data-halo="take" ${haloList().length ? '' : 'disabled'}>벗기기</button></li>` : '') +
     EXTRACT_ORDER.filter(k => count(k) > 0).map(k => `<li><span class="ic">${EXTRACTS[k].icon}</span><span class="nm">${EXTRACTS[k].name} × ${count(k)}<small>리사의 작업대에서 과일즙 2개로 주스를 만들 수 있어요</small></span><button disabled>재료</button></li>`).join('') +
@@ -1224,6 +1356,7 @@ function updateTut(dt) {
 }
 function tutTarget() {
   const s = tutStep(); if (!s || !s.target) return null;
+  if (s.target === 'pet') return { x: pet.x / TILE - .5, y: pet.y / TILE - .5, up: .85 };
   if (s.target === 'npc') { const c = map.npcs.find(n => n.id === 'chief'); if (c) return c; }
   const got = save.collected[region] || [];
   const list = s.target === 'npc' ? map.npcs : s.target === 'star' ? map.stars.filter((_, i) => !got.includes(i)) : s.target === 'fruit' ? map.fruits.filter((_, i) => fruitReady(i)) : map.seats;
@@ -1235,7 +1368,7 @@ function drawTutTarget() {      // 대상 위의 ▼ 표시 + 멀리 있으면 �
   if (tutDone > 0 || dialogOpen() || sit) return;
   const t = tutTarget(); if (!t) return;
   const tx = (t.x + .5) * TILE, ty = (t.y + .5) * TILE, tri = () => { ctx.fillStyle = 'rgba(255,214,90,.98)'; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-9, -11); ctx.lineTo(-4, 0); ctx.lineTo(-9, 11); ctx.closePath(); ctx.fill(); ctx.stroke(); };
-  ctx.save(); ctx.translate(tx, ty - TILE * 1.25 + Math.sin(time * 5) * 5); ctx.rotate(Math.PI / 2); tri(); ctx.restore();
+  ctx.save(); ctx.translate(tx, ty - TILE * (t.up || 1.25) + Math.sin(time * 5) * 5); ctx.rotate(Math.PI / 2); tri(); ctx.restore();
   if (Math.hypot(tx - player.x, ty - player.y) < TILE * 2.5) return;
   const a = Math.atan2(ty - player.y, tx - player.x);
   ctx.save(); ctx.translate(player.x + Math.cos(a) * 62, player.y - 10 + Math.sin(a) * 62); ctx.rotate(a); tri(); ctx.restore();
@@ -1276,7 +1409,7 @@ function say(speakerId, name, text, choices, onNext) {
   const npcId = dlg.npcId;
   $('dlg-portrait').src = portraitFor(speakerId);
   $('dlg-name').textContent = name;
-  $('dlg-hearts').textContent = hearts(save.affection[npcId] || 0);
+  if (CATS[npcId]) $('dlg-hearts').innerHTML = catFish(npcId); else $('dlg-hearts').textContent = hearts(save.affection[npcId] || 0);
   const box = $('dlg-choices'); box.innerHTML = '';
   const textEl = $('dlg-text'); textEl.textContent = '';
   const showChoices = () => {
@@ -1285,10 +1418,10 @@ function say(speakerId, name, text, choices, onNext) {
     dlg.choices = list;
     list.forEach((c, i) => { const b = document.createElement('button'); b.textContent = (list.length > 1 ? `${i + 1}. ` : '') + c.label; if (c.cls) b.className = c.cls; b.onclick = () => dialogChoose(i); box.appendChild(b); });
   };
-  dlg.choices = null; let i = 0;
+  dlg.choices = null; let i = 0; const chars = Array.from(text);      // 이모지가 반쪽으로 잘려 깨져 보이지 않게 글자 단위로 나눔
   dlg.full = () => { clearInterval(typeTimer); textEl.textContent = text; showChoices(); };
   clearInterval(typeTimer);
-  typeTimer = setInterval(() => { textEl.textContent = text.slice(0, ++i); if (i >= text.length) dlg.full(); }, 28);
+  typeTimer = setInterval(() => { textEl.textContent = chars.slice(0, ++i).join(''); if (i >= chars.length) dlg.full(); }, 28);
 }
 function dialogAdvance() { if (!dlg || shopOpen()) return; if (dlg.full) dlg.full(); else if (dlg.choices && dlg.choices.length === 1) dialogChoose(0); }
 function dialogChoose(i) { if (dlg && !shopOpen() && dlg.choices && dlg.choices[i]) dlg.choices[i].fn(); }
@@ -1483,6 +1616,7 @@ function workbench() {
     { label: `🪨 인공 바위 (돌멩이 ${count('stone')}/${STONES_PER_ROCK}개)`, fn: () => craftRock() },
     { label: '🍭 돌사탕 (솜사탕 + 돌멩이 1개)', fn: () => craftStoneCandy() },
     { label: '😇 헤일로 (솜사탕 + 빛바랜 깃털 1장)', fn: () => craftHalo() },
+    { label: `🐈 고양이 꼬리 장식 (${save.wardrobe.cat_tail ? '보유 중' : `꼬리 조각 ${count('tail_piece')}/${TAIL_PIECES}개`})`, fn: () => craftTail() },
     { label: '그만두기', fn: () => menu(false), cls: 'next' },
   ]);
 }
@@ -1518,6 +1652,17 @@ function craftHalo() {        // 머리 장식. 개수는 inventory, 착용 가�
     { label: '😇 바로 머리에 쓰기', fn: () => { if (save.equipped.head !== 'halo') toggleWear('halo'); back(); } },
     { label: '나중에', fn: back, cls: 'next' },
   ], back);
+}
+function craftTail() {        // 고양이 세 마리에게서 받은 꼬리 조각 → 꼬리 장식 (하나만 보관)
+  const id = dlg.npcId, n = NPCS[id], back = () => workbench(), k = count('tail_piece');
+  if (save.wardrobe.cat_tail) return say(id, n.name, '고양이 꼬리 장식은 이미 가지고 계시잖아요. 가방의 옷장을 살펴보세요.', null, back);
+  if (k < TAIL_PIECES) return say(id, n.name, `꼬리 조각이 ${TAIL_PIECES}개 필요해요. ${k ? `지금은 ${k}개네요. ` : ''}고양이들의 마을에 사는 고양이들에게 생선을 나눠 주다 보면, 마음을 열고 하나씩 내어 줄지도 몰라요.`, null, back);
+  save.inventory.tail_piece = k - TAIL_PIECES; save.wardrobe.cat_tail = true;
+  persist(); updateHud(); sfx(1300, .3, 'triangle'); toast('🐈 고양이 꼬리 장식이 완성됐어요! 옷장에 넣어 두었어요');
+  say(id, n.name, '……완성. 고양이 꼬리 장식이에요. 세 고양이의 마음이 하나의 꼬리로 이어졌어요. 신비롭죠?', [
+    { label: '🐈 바로 달기', fn: () => { if (save.equipped.tail !== 'cat_tail') toggleWear('cat_tail'); back(); } },
+    { label: '나중에', fn: back, cls: 'next' },
+  ]);
 }
 function giveStoneCandy() {
   const id = dlg.npcId, n = NPCS[id];
@@ -1877,8 +2022,29 @@ function drawConcert() {
   ctx.restore();
 }
 
+// 업데이트로 마을 배치가 바뀐 뒤(문 이동 등), 자리가 맞지 않게 된 인공 바위와 바위 헤일로를 가방으로 돌려줌
+function reconcilePlaced() {
+  let rocks = 0, halos = 0; const key = o => o.x + ',' + o.y, gd = (m, o) => Math.min(...m.gates.map(g => Math.abs(g.x - o.x) + Math.abs(g.y - o.y)));
+  for (const id of REGION_ORDER) {
+    const list = save.placedRocks[id] || [], worn = save.rockHalos[id] || []; if (!list.length && !worn.length) continue;
+    const m = buildRegion(id), own = new Set(list), ownStone = new Set(list.map(r => r.stone));
+    const used = new Set([...m.stars, ...m.npcsAll, ...m.fruits, ...m.flowers, ...m.fishes, ...m.seats.filter(s => !own.has(s)), ...m.stones.filter(s => !ownStone.has(s))].map(key));
+    const fits = (o, d) => m.reachSet.has(key(o)) && !used.has(key(o)) && gd(m, o) >= d;
+    const keep = list.filter(r => fits(r, 3)), seats = new Set([...m.seats.filter(s => !own.has(s)), ...keep].map(key)), stay = worn.filter(k => seats.has(k));
+    let changed = keep.length < list.length || stay.length < worn.length;
+    for (const r of list) if (r.stone && (!keep.includes(r) || !fits(r.stone, 2))) { delete save.fruitReady[`${id}:s${key(r.stone)}`]; r.stone = null; changed = true; }
+    if (!changed) continue;
+    rocks += list.length - keep.length; halos += worn.length - stay.length;
+    save.placedRocks[id] = keep; save.rockHalos[id] = stay; delete mapCache[id];
+  }
+  if (!rocks && !halos) return;
+  save.inventory.rock = Math.min(FRUIT_MAX, count('rock') + rocks); save.inventory.halo = Math.min(FRUIT_MAX, count('halo') + halos); if (halos) save.wardrobe.halo = true;
+  persist(); setTimeout(() => toast(`🧳 마을 모습이 바뀌어서 ${[rocks && `인공 바위 ${rocks}개`, halos && `헤일로 ${halos}개`].filter(Boolean).join(', ')}를 가방으로 돌려받았어요`), 2600);
+}
+
 // ---------- 시작 ----------
 resize();
+reconcilePlaced();
 let startId = REGIONS[save.region] && isOpen(save.region) ? save.region : 'rain';
 updateClock();
 enterRegion(startId, null, true);
@@ -1892,5 +2058,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { tutTarget, tutStep, showTutModal, putHalo, takeHalo, hideState: () => hs, hideSpot, startHide, featherInfo, featherPrice, buildRegion, placeRock, pickupRock, gatherStone, stoneReady, puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { pet, camera, startCat, pickFish, fishReady, craftTail, petHit, gateHold: () => gateHold, tutTarget, tutStep, showTutModal, putHalo, takeHalo, hideState: () => hs, hideSpot, startHide, featherInfo, featherPrice, buildRegion, placeRock, pickupRock, gatherStone, stoneReady, puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();
