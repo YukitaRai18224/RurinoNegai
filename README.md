@@ -1,4 +1,6 @@
 # RurinoNegai (루리의 바람)
+
+**▶ 웹에서 바로 플레이: https://yukitarai18224.github.io/RurinoNegai/** (`main` 에 합치면 자동으로 갱신돼요)
 주인공 '루리' 와 '늘 비가 내리는 마을'의 주민들의 이야기를 담은 힐링 게임
 
 ## 구조
