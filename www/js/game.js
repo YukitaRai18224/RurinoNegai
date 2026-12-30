@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, hide: null, told: {}, companions: [], placedRocks: {}, holding: {}, marketSeed: Math.floor(Math.random() * 1e9), featherWeek: null, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, hide: null, told: {}, companions: [], placedRocks: {}, rockHalos: {}, holding: {}, marketSeed: Math.floor(Math.random() * 1e9), featherWeek: null, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try { return Object.assign(freshSave(), JSON.parse(localStorage.getItem(SAVE_KEY))); } catch { return freshSave(); }
 }
@@ -36,6 +36,7 @@ for (const id of NPC_ORDER) {   // startAffection 이 있는 NPC는 이미 만�
   if (st && save.met[id] && (save.affection[id] || 0) < st) save.affection[id] = st;
 }
 if (save.wardrobe.stone_candy && !save.inventory.stone_candy) save.inventory.stone_candy = 1;   // 개수제 이전에 만든 돌사탕
+if (save.wardrobe.halo && !save.inventory.halo) save.inventory.halo = 1;   // 개수제 이전에 만든 헤일로
 save.companions = (save.companions || []).filter(id => NPCS[id] && !NPCS[id].pet).slice(0, MAX_COMPANIONS);
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} }   // 저장소를 못 쓰는 환경(샌드박스 등)에서도 게임은 계속 진행
 
@@ -608,6 +609,7 @@ function render() {
   map.flowers.forEach((f, i) => actors.push({ y: (f.y + 0.5) * TILE + 8, draw: () => drawFlowerSpot(f, i) }));
   map.stones.forEach(s => { if (stoneReady(s)) actors.push({ y: (s.y + 0.5) * TILE, draw: () => drawStone(s) }); });
   map.rocks.forEach(r => actors.push({ y: (r.y + 0.5) * TILE - 4, draw: () => drawRock(r) }));
+  haloList().forEach(k => actors.push({ y: (+k.split(',')[1] + .5) * TILE - 3, draw: () => drawRockHalo(k) }));
   followers.forEach(f => { if (f.reg === region) actors.push({ y: f.y + 14, draw: () => drawFollower(f) }); });
   actors.push({ y: player.y + 14, draw: drawPlayer });
   if (pet.reg === region) actors.push({ y: pet.y + 14, draw: drawPet });
@@ -802,9 +804,42 @@ function pickupRock() {
   const r = nearestPlacedRock(); if (!r) return toast('가까이에 회수할 인공 바위가 없어요');
   if (count('rock') >= FRUIT_MAX) return toast(`인공 바위를 더 들 수 없어요 (최대 ${FRUIT_MAX}개)`);
   const drop = (arr, o) => { const i = arr.indexOf(o); if (i >= 0) arr.splice(i, 1); };
+  const halo = hasHalo(r); if (halo) dropHalo(r);        // 쓰고 있던 헤일로도 함께 가방으로
   drop(save.placedRocks[region], r); drop(map.rocks, r); drop(map.seats, r);
   if (r.stone) { drop(map.stones, r.stone); delete save.fruitReady[stoneKey(r.stone)]; }
-  save.inventory.rock = count('rock') + 1; persist(); updateHud(); updateNearNpc(); toggleInv(false); sfx(420, .15, 'triangle'); toast('🪨 인공 바위를 회수했어요');
+  save.inventory.rock = count('rock') + 1; persist(); updateHud(); updateNearNpc(); toggleInv(false); sfx(420, .15, 'triangle'); toast(`🪨 인공 바위를 회수했어요${halo ? ' (헤일로도 함께)' : ''}`);
+}
+// 바위에 헤일로 씌우기: 모양만 바뀌고 바위의 기능(앉기, 하늘 바라보기, 돌멩이)은 그대로. 지형/추가/인공 바위 모두 가능
+const haloList = () => save.rockHalos[region] || [];
+const hasHalo = s => haloList().includes(s.x + ',' + s.y);
+function nearestSeat(ok) {
+  if (sit) return ok(sit.s) ? sit.s : null;      // 앉아 있으면 그 바위
+  let best = null, bd = TILE * 2;
+  for (const s of map.seats) { const d = Math.hypot((s.x + .5) * TILE - player.x, (s.y + .5) * TILE - player.y); if (d < bd && ok(s)) { bd = d; best = s; } }
+  return best;
+}
+const canDecorate = () => !paused && !concert && !dialogOpen() && !narrationOpen();
+function putHalo() {
+  if (count('halo') < 1 || !canDecorate()) return;
+  const s = nearestSeat(s => !hasHalo(s)); if (!s) return toast('가까이에 헤일로를 씌울 바위가 없어요');
+  (save.rockHalos[region] = save.rockHalos[region] || []).push(s.x + ',' + s.y);
+  save.inventory.halo = count('halo') - 1;
+  if (!count('halo')) { delete save.wardrobe.halo; if (save.equipped.head === 'halo') delete save.equipped.head; }   // 마지막 하나면 루리 머리에서 옮겨 감
+  persist(); updateHud(); toggleInv(false); sfx(1300, .25, 'triangle'); toast('😇 바위에 헤일로를 씌워 주었어요!');
+}
+function dropHalo(s) {       // 바위에서 헤일로를 빼서 가방으로
+  save.rockHalos[region] = haloList().filter(k => k !== s.x + ',' + s.y);
+  save.inventory.halo = Math.min(FRUIT_MAX, count('halo') + 1); save.wardrobe.halo = true;
+}
+function takeHalo() {
+  if (!canDecorate()) return;
+  const s = nearestSeat(hasHalo); if (!s) return toast('가까이에 헤일로를 쓴 바위가 없어요');
+  dropHalo(s); persist(); updateHud(); toggleInv(false); sfx(700, .15, 'triangle'); toast('😇 바위의 헤일로를 벗겼어요');
+}
+function drawRockHalo(k) {
+  const im = IMAGES.outfit_halo; if (!im) return;
+  const [x, y] = k.split(',').map(Number), w = 44, h = w * 38 / 140;      // 헤일로 그림에서 고리 부분만 잘라 씀
+  ctx.drawImage(im, 58, 0, 140, 38, (x + .5) * TILE - w / 2, y * TILE - h + 2 + Math.sin(time * 2 + x) * 1.5, w, h);
 }
 function drawStone(s) {
   const x = (s.x + 0.5) * TILE, y = (s.y + 0.5) * TILE + 6, z = TILE * .4;
@@ -1086,6 +1121,7 @@ function renderInv() {
     (count('feather_faded') ? `<li><span class="ic" style="filter:grayscale(1) opacity(.5)">🪶</span><span class="nm">빛바랜 깃털 × ${count('feather_faded')}<small>한 주가 지나 팔 수 없게 된 깃털 · 리사의 작업대에서 헤일로 재료로 쓸 수 있어요</small></span><button data-trash="feather_faded">버리기</button></li>` : '') +
     (count('stone') ? `<li><span class="ic">${STONE.icon}</span><span class="nm">${STONE.name} × ${count('stone')}<small>선물하거나 팔 수 있어요 · 리사의 작업대에서 ${STONES_PER_ROCK}개로 인공 바위 제작</small></span><button disabled>선물/판매</button></li>` : '') +
     (count('rock') || Object.values(save.placedRocks).some(l => l.length) ? `<li><span class="ic">${ROCK_ITEM.icon}</span><span class="nm">${ROCK_ITEM.name} × ${count('rock')}<small>이 지역에 설치 ${(save.placedRocks[region] || []).length}/${PLACED_ROCK_MAX} · 바라보는 쪽에 놓아요</small></span><button data-rock="place" ${count('rock') ? '' : 'disabled'}>설치</button><button data-rock="pickup" ${(save.placedRocks[region] || []).length ? '' : 'disabled'}>회수</button></li>` : '') +
+    (count('halo') || Object.values(save.rockHalos).some(l => l.length) ? `<li><span class="ic">😇</span><span class="nm">헤일로 × ${count('halo')}<small>가까운 바위에 씌울 수 있어요 (이 지역 ${haloList().length}개) · 루리가 쓰려면 옷장에서</small></span><button data-halo="put" ${count('halo') ? '' : 'disabled'}>씌우기</button><button data-halo="take" ${haloList().length ? '' : 'disabled'}>벗기기</button></li>` : '') +
     EXTRACT_ORDER.filter(k => count(k) > 0).map(k => `<li><span class="ic">${EXTRACTS[k].icon}</span><span class="nm">${EXTRACTS[k].name} × ${count(k)}<small>리사의 작업대에서 과일즙 2개로 주스를 만들 수 있어요</small></span><button disabled>재료</button></li>`).join('') +
     JUICE_ORDER.filter(k => count(k) > 0).map(k => `<li><span class="ic">${JUICES[k].icon}</span><span class="nm">${JUICES[k].name} × ${count(k)}<small>마시면(${JUICE_BUFF_SEC}초): ${JUICES[k].fruits.map(f => FRUITS[f].buff).join(' + ')}</small></span><button data-drink="${k}">마시기</button></li>`).join('') +
     ITEM_ORDER.map(k => `<li><span class="ic">${ITEMS[k].icon}</span><span class="nm">${ITEMS[k].name} × ${count(k)}<small>${ITEMS[k].desc}</small></span><button data-use="${k}" ${count(k) ? '' : 'disabled'}>사용</button></li>`).join('') + wardrobeHtml();
@@ -1101,7 +1137,7 @@ function wardrobeHtml() {
   if (!owned.length) return h + '<li><span class="nm"><small>아직 장식이 없어요. 촌장의 상점에서 살 수 있어요!</small></span></li>';
   return h + owned.map(o => {
     const on = save.equipped[OUTFITS[o].slot] === o;
-    return `<li class="${on ? 'worn' : ''}">${previewHtml(o)}<span class="nm">${OUTFITS[o].name}${o === 'stone_candy' ? ` × ${count(o)}` : ''}<small>${OUTFIT_SLOTS[OUTFITS[o].slot]} · ${OUTFITS[o].desc}</small></span><button data-wear="${o}">${on ? '해제' : '착용'}</button></li>`;
+    return `<li class="${on ? 'worn' : ''}">${previewHtml(o)}<span class="nm">${OUTFITS[o].name}${o === 'stone_candy' || o === 'halo' ? ` × ${count(o)}` : ''}<small>${OUTFIT_SLOTS[OUTFITS[o].slot]} · ${OUTFITS[o].desc}</small></span><button data-wear="${o}">${on ? '해제' : '착용'}</button></li>`;
   }).join('');
 }
 function toggleWear(o) {
@@ -1119,8 +1155,9 @@ function useItem(k) {
   toast(`${ITEMS[k].icon} ${ITEMS[k].name}을(를) 사용했어요 — ${ITEMS[k].desc}`);
 }
 $('inv-list').addEventListener('click', e => {
-  const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]'), w = e.target.closest('[data-wear]'), dr = e.target.closest('[data-drink]'), rk = e.target.closest('[data-rock]'), tr = e.target.closest('[data-trash]');
+  const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]'), w = e.target.closest('[data-wear]'), dr = e.target.closest('[data-drink]'), rk = e.target.closest('[data-rock]'), tr = e.target.closest('[data-trash]'), ha = e.target.closest('[data-halo]');
   if (b) eatFruit(b.dataset.eat); else if (u) useItem(u.dataset.use); else if (w) toggleWear(w.dataset.wear); else if (dr) drinkJuice(dr.dataset.drink); else if (tr) { save.inventory[tr.dataset.trash] = 0; persist(); updateHud(); toast('🪶 빛바랜 깃털을 바람에 날려 보냈어요'); }
+  else if (ha) ha.dataset.halo === 'put' ? putHalo() : takeHalo();
   else if (rk) rk.dataset.rock === 'place' ? placeRock() : pickupRock();
 });
 function toggleInv(force) {
@@ -1401,17 +1438,17 @@ function craftStoneCandy() {
     { label: '나중에', fn: back, cls: 'next' },
   ], back);
 }
-function craftHalo() {        // 머리 장식. 다른 의상처럼 하나만 보관
+function craftHalo() {        // 머리 장식. 개수는 inventory, 착용 가능 여부는 wardrobe 로 관리 (바위에도 씌울 수 있음)
   const id = dlg.npcId, n = NPCS[id], back = () => workbench();
-  if (save.wardrobe.halo) return say(id, n.name, '헤일로는 이미 가지고 계시잖아요. 가방의 옷장을 살펴보세요.', null, back);
+  if (count('halo') >= FRUIT_MAX) return say(id, n.name, '헤일로는 더 들 수 없을 만큼 많은데요…', null, back);
   if (count('candy') < 1) return say(id, n.name, '아무 맛도 입히지 않은 솜사탕이 하나 필요해요. 촌장님 상점에서 사 오세요.', null, back);
   if (count('feather_faded') < 1) return say(id, n.name, '빛바랜 깃털이 한 장 필요해요. 퀸 씨의 깃털은 한 주가 지나면 빛이 바랜답니다.', null, back);
-  save.inventory.candy = count('candy') - 1; save.inventory.feather_faded = count('feather_faded') - 1; save.wardrobe.halo = true;
+  save.inventory.candy = count('candy') - 1; save.inventory.feather_faded = count('feather_faded') - 1; save.inventory.halo = count('halo') + 1; save.wardrobe.halo = true;
   persist(); updateHud(); sfx(1300, .3, 'triangle'); toast('😇 헤일로가 완성됐어요! 옷장에 넣어 두었어요');
-  say(id, n.name, '……완성. 헤일로예요. 빛을 잃은 깃털이 달콤함을 머금고 다시 빛나기 시작했어요. 신비롭죠?', [
+  say(id, n.name, '……완성. 헤일로예요. 빛을 잃은 깃털이 달콤함을 머금고 다시 빛나기 시작했어요. 바위에 씌워 줘도 잘 어울릴 거예요.', save.equipped.head === 'halo' ? null : [
     { label: '😇 바로 머리에 쓰기', fn: () => { if (save.equipped.head !== 'halo') toggleWear('halo'); back(); } },
     { label: '나중에', fn: back, cls: 'next' },
-  ]);
+  ], back);
 }
 function giveStoneCandy() {
   const id = dlg.npcId, n = NPCS[id];
@@ -1785,5 +1822,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { hideState: () => hs, hideSpot, startHide, featherInfo, featherPrice, buildRegion, placeRock, pickupRock, gatherStone, stoneReady, puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { putHalo, takeHalo, hideState: () => hs, hideSpot, startHide, featherInfo, featherPrice, buildRegion, placeRock, pickupRock, gatherStone, stoneReady, puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
 })();
