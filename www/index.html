@@ -43,6 +43,7 @@
   <h2>친구들</h2>
   <ul id="friend-list"></ul>
   <p class="hint">이동: 방향키 / WASD · 대화: Space / E · 문(포털)에 들어가면 마을 이동</p>
+  <button id="btn-tut">🎓 튜토리얼 다시 보기</button>
   <button id="btn-reset">처음부터 다시</button>
   <button id="btn-close">닫기</button>
 </div>
@@ -62,6 +63,14 @@
     <div id="slip-quick" class="slipgrid"></div>
     <div class="slipdate"><b>날짜로 이동</b> <select id="slip-month"></select> <select id="slip-day"></select> <button id="slip-go">이동</button></div>
     <button id="slip-close" class="close">닫기 (Esc)</button>
+  </div>
+</div>
+<div id="tut" class="hidden"><b id="tut-title"></b><p id="tut-text"></p><button id="tut-skip">건너뛰기</button></div>
+<div id="tut-modal" class="hidden">
+  <div class="card">
+    <h2 id="tut-mtitle"></h2>
+    <div id="tut-mbody"></div>
+    <div class="mbtns"><button id="tut-ok"></button><button id="tut-no">건너뛰기</button></div>
   </div>
 </div>
 <div id="monte" class="hidden">
@@ -131,6 +140,7 @@
 <script src="js/npcs.js"></script>
 <script src="js/fruits.js"></script>
 <script src="js/outfits.js"></script>
+<script src="js/tutorial.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

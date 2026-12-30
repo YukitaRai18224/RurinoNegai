@@ -130,3 +130,12 @@ body.concerting #hud, body.concerting #interact-hint, body.concerting #banner { 
 #pz-opts button:disabled { cursor: default; opacity: .5; } #pz-opts button.right { background: #4fae5a; opacity: 1; } #pz-opts button.wrong { background: #c0504d; opacity: 1; }
 .pill.btn#hud-hide { margin-left: 0; font-size: 14px; background: rgba(150,90,190,.9); }
 #hud-hide + #btn-inv { margin-left: auto; }
+#tut { position: fixed; left: 10px; width: min(330px, calc(100vw - 20px)); box-sizing: border-box; background: rgba(255,250,235,.96); color: #3a3040; border: 2px solid #ffd65a; border-radius: 14px; padding: 10px 14px; z-index: 3; box-shadow: 0 4px 16px rgba(0,0,0,.25); pointer-events: none; }
+#tut b { font-size: 15px; } #tut p { margin: 4px 0 6px; font-size: 14px; line-height: 1.5; }
+#tut-skip { pointer-events: auto; border: 0; background: #ddd2bd; color: #5a4a3a; border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+#tut-modal { position: fixed; inset: 0; background: rgba(8,6,24,.6); display: flex; align-items: center; justify-content: center; z-index: 9; }
+#tut-modal .card { background: #fffaf0; color: #3a3040; border-radius: 18px; padding: 20px 24px; width: min(520px, 92vw); max-height: 92vh; overflow-y: auto; box-sizing: border-box; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5); line-height: 1.6; }
+#tut-modal h2 { margin: 0 0 10px; font-size: 21px; } #tut-mbody ul { text-align: left; margin: 0 0 10px; padding-left: 4px; list-style: none; } #tut-mbody li { margin: 5px 0; }
+#tut-modal .mbtns { margin-top: 14px; display: flex; gap: 8px; justify-content: center; } #tut-modal button { border: 0; border-radius: 10px; padding: 10px 18px; background: #7b8cde; color: #fff; font-weight: 700; font-size: 15px; cursor: pointer; } #tut-modal #tut-no { background: #aaa; }
+body.concerting #tut { display: none; }
+#panel, #inv { z-index: 7; }   /* 터치 버튼, 하늘 버튼보다 위 */
