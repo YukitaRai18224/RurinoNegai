@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 // ---------- 저장 상태 ----------
 let save = loadSave();
 if (typeof save.coins !== 'number') save.coins = totalStarsOf(save) * COIN_PER_STAR;   // 예전 저장 데이터는 이미 모은 별만큼 코인 지급
-function freshSave() { return { tut: 'new', collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, hide: null, told: {}, companions: [], placedRocks: {}, rockHalos: {}, cats: {}, holding: {}, marketSeed: Math.floor(Math.random() * 1e9), featherWeek: null, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
+function freshSave() { return { tut: 'new', collected: {}, keyTowns: [], region: 'rain', pos: null, affection: {}, met: {}, talks: {}, events: {}, seen: {}, coins: null, monte: null, hide: null, told: {}, companions: [], placedRocks: {}, rockHalos: {}, cats: {}, heard: {}, holding: {}, marketSeed: Math.floor(Math.random() * 1e9), featherWeek: null, gt: START_GT, tickets: {}, concertsSeen: {}, wardrobe: {}, equipped: {}, inventory: {}, fruitReady: {}, gifts: {}, likesKnown: {} }; }
 function loadSave() {
   try {
     const raw = JSON.parse(localStorage.getItem(SAVE_KEY)), s = Object.assign(freshSave(), raw);
@@ -364,7 +364,7 @@ function updateHud() {
 function renderPanel() {
   $('friend-list').innerHTML = NPC_ORDER.map(id => {
     const n = NPCS[id], met = save.met[id], pts = save.affection[id] || 0, lv = affectionLevel(pts);
-    return `<li><img src="${portraitFor(id)}" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'}${isCompanion(id) ? ' 🤝' : ''} <small>${REGIONS[n.region].icon}${(n.alsoIn || []).map(r => REGIONS[r].icon).join('')}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX + (save.likesKnown[id] ? ' · 좋아하는 과일 ' + FRUITS[save.likesKnown[id]].icon : '') : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
+    return `<li><img src="${portraitFor(id)}" alt="" style="${met ? '' : 'filter:brightness(0)'}"><span class="fl-name">${met ? n.name : '???'}${isCompanion(id) ? ' 🤝' : ''} <small>${REGIONS[n.region].icon}${(n.alsoIn || []).map(r => REGIONS[r].icon).join('')}</small><span class="fl-lv">${met ? LEVEL_NAMES[lv] + ' · ' + pts + '/' + AFFECTION_MAX + (save.likesKnown[id] ? ' · 좋아하는 과일 ' + FRUITS[save.likesKnown[id]].icon : '') + (LISTEN_STORIES[id] ? ` · 👂\u00a0${(save.heard[id] || []).filter(Boolean).length}/${LISTEN_STORIES[id].length}` : '') : '아직 만나지 못했어요'}</span></span><span>${met ? hearts(pts) : ''}</span></li>`;
   }).join('');
   $('region-list').innerHTML = REGION_ORDER.map(id => {
     const d = REGIONS[id], open = isOpen(id);
@@ -1468,7 +1468,7 @@ function startTalk(id) {
 function gainText(v) { const g = $('dlg-gain'); g.textContent = v ? `❤ +${v}` : ''; }
 function menu(first) {
   const id = dlg.npcId, n = NPCS[id];
-  const left = dailyLeft(id);
+  const left = dailyLeft(id), stories = listenPool(id);
   const text = first ? '무슨 이야기를 할까?' : (left > 0 ? '무슨 이야기를 할까?' : '(오늘은 이미 충분히 이야기했어. 그래도 수다는 언제나 환영!)');
   const choices = n.pet ? [
     { label: '🤚 쓰다듬기', fn: () => petPat() },
@@ -1476,7 +1476,7 @@ function menu(first) {
     { label: '🙈 숨바꼭질', fn: () => hideAsk() },
   ] : [
     { label: '💬 이야기하기', fn: () => topic() },
-    { label: '📖 내 이야기 들려주기', fn: () => storyMenu() },
+    ...(stories.length ? [{ label: `👂 이야기 들어주기${stories.some(s => !s.n) ? ' ✨' : ''}`, fn: () => listen() }] : []),
     { label: '🎁 선물하기', fn: () => giftMenu() },
   ];
   if (n.feather) choices.push({ label: `🪶 퀸의 깃털${cal.weekday === 0 ? '' : ' (일요일 판매)'}`, fn: () => featherMenu() });
@@ -1808,29 +1808,48 @@ function topic() {
   dlg.last = t.id; gainText(0);
   say('ruri', '루리', t.ask, t.choices.map(c => ({ label: c.text, fn: () => react(t, c) })));
 }
+// 대화로 오르는 호감도: 마음에 드는 선택이면 +GAIN_LOVE, 아니면 +GAIN_OK. 이야기하기와 들어주기가 하루 한도(DAILY_GAIN_LIMIT)를 함께 씀
+function talkGain(loved) {
+  const id = dlg.npcId; let gain = 0, lv = 0;
+  if (dailyLeft(id) > 0) { gain = loved ? GAIN_LOVE : GAIN_OK; useDaily(id); lv = addAffection(id, gain); }
+  return { gain, lv, tail: gain ? '' : '\n(오늘은 호감도가 더 오르지 않아요. 내일 또 와 주세요!)' };
+}
 function react(t, c) {
   if (t.id === 'story') return tellStory(c.tag);
-  const id = dlg.npcId, n = NPCS[id], loved = n.likes[t.id] === c.tag;
-  let gain = 0, lv = 0;
-  if (dailyLeft(id) > 0) { gain = loved ? GAIN_LOVE : GAIN_OK; useDaily(id); lv = addAffection(id, gain); }
+  const id = dlg.npcId, n = NPCS[id], loved = n.likes[t.id] === c.tag, { gain, lv, tail } = talkGain(loved);
   gainText(gain); sfx(loved ? 880 : 660, .15, 'triangle');
-  const tail = gain ? '' : '\n(오늘은 호감도가 더 오르지 않아요. 내일 또 와 주세요!)';
   say(id, n.name, (loved ? n.love : n.ok) + tail, null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
 }
-function storyMenu() { const t = TOPICS.find(x => x.id === 'story'); gainText(0); say('ruri', '루리', '나에 대한 이야기, 들려줄까? 어떤 이야기가 좋을까?', [...t.choices.map(c => ({ label: c.text, fn: () => tellStory(c.tag) })), { label: '취소', fn: () => menu(false), cls: 'next' }]); }
 // 루리가 자기 이야기를 들려줌: 루리의 일화(2줄) → NPC 고유 반응 (좋아하는 이야기 종류면 호감도 +GAIN_LOVE, 아니면 +GAIN_OK, 하루 한도 공유)
 function tellStory(tag) {
   const id = dlg.npcId, n = NPCS[id], pool = RURI_STORIES[tag], loved = n.likes.story === tag;
   const idx = (save.told[tag] || 0) % pool.length; save.told[tag] = (save.told[tag] || 0) + 1;
   const lines = pool[idx], react = ((STORY_SPECIAL[id] || {})[`${tag}:${idx}`]) || (STORY_REACT[id] || {})[tag] || (loved ? n.love : n.ok);
-  let gain = 0, lv = 0;
-  if (dailyLeft(id) > 0) { gain = loved ? GAIN_LOVE : GAIN_OK; useDaily(id); lv = addAffection(id, gain); }
+  const { gain, lv, tail } = talkGain(loved);
   persist(); gainText(0);
-  const tail = gain ? '' : '\n(오늘은 호감도가 더 오르지 않아요. 내일 또 와 주세요!)';
   say('ruri', '루리', lines[0], null, () => say('ruri', '루리', lines[1], null, () => {
     gainText(gain); sfx(loved ? 880 : 660, .15, 'triangle');
     say(id, n.name, react + tail, null, () => lv ? levelUp(id, lv, () => menu(false)) : menu(false));
   }));
+}
+// 이야기 들어주기: NPC의 이야기(listen.js) → 루리의 반응 고르기 → 어울리는 반응이면 전용 대답
+const listenPool = id => (LISTEN_STORIES[id] || []).map((s, i) => ({ ...s, i, n: (save.heard[id] || [])[i] || 0 })).filter(s => affectionLevel(save.affection[id] || 0) >= s.lv);   // n: 마지막으로 들은 순번 (0 = 아직 안 들음)
+function listen() {
+  const id = dlg.npcId, n = NPCS[id], pool = listenPool(id), s = pool.reduce((a, b) => b.n < a.n ? b : a), back = () => menu(false);      // 안 들은 이야기 → 들은 지 가장 오래된 이야기 순
+  if (s.n && pool.length < LISTEN_STORIES[id].length) toast('💭 더 친해지면 새로운 이야기를 들을 수 있을 것 같아요', 3500);
+  const answer = key => {
+    const best = key === s.best, more = !best && s.best === 'ask';      // more: 결말이 남은 이야기는 물어보지 않아도 이어서 들려줌
+    const finish = () => {
+      const { gain, lv, tail } = talkGain(best), h = save.heard[id] || (save.heard[id] = []);
+      h[s.i] = Math.max(0, ...Array.from(h, v => v || 0)) + 1; persist(); renderPanel();
+      gainText(gain); sfx(best ? 880 : 660, .15, 'triangle');
+      say(id, n.name, (best || more ? s.love : pickOf(LISTEN_OK[id])) + tail, null, () => lv ? levelUp(id, lv, back) : back());
+    };
+    say('ruri', '루리', best ? s.reply : pickOf(LISTEN_REPLIES[key].lines), null, more ? () => say(id, n.name, LISTEN_MORE[id], null, finish) : finish);
+  };
+  const replies = Object.keys(LISTEN_REPLIES).map(key => ({ label: LISTEN_REPLIES[key].label, fn: () => answer(key) }));
+  const step = k => k < s.lines.length - 1 ? say(id, n.name, s.lines[k], null, () => step(k + 1)) : say(id, n.name, s.lines[k], replies);
+  gainText(0); say('ruri', '루리', pickOf(LISTEN_ASK), null, () => step(0));
 }
 function levelUp(id, lv, done) {
   const n = NPCS[id]; sfx(1200, .3, 'triangle');
@@ -2067,5 +2086,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { pendingKeys, openKeyModal, useKey, pet, camera, startCat, pickFish, fishReady, craftTail, petHit, gateHold: () => gateHold, tutTarget, tutStep, showTutModal, putHalo, takeHalo, hideState: () => hs, hideSpot, startHide, featherInfo, featherPrice, buildRegion, placeRock, pickupRock, gatherStone, stoneReady, puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id), before = totalStars(); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); announceMilestones(before, totalStars()); }, enterRegion, isOpen };
+window.__game = { listenPool, menu, pendingKeys, openKeyModal, useKey, pet, camera, startCat, pickFish, fishReady, craftTail, petHit, gateHold: () => gateHold, tutTarget, tutStep, showTutModal, putHalo, takeHalo, hideState: () => hs, hideSpot, startHide, featherInfo, featherPrice, buildRegion, placeRock, pickupRock, gatherStone, stoneReady, puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id), before = totalStars(); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); announceMilestones(before, totalStars()); }, enterRegion, isOpen };
 })();

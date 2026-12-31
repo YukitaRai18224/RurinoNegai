@@ -15,7 +15,7 @@ const TOPICS = [
     { tag: 'sweet', text: '달콤한 사탕!' }, { tag: 'soup', text: '따뜻한 수프!' }, { tag: 'fruit', text: '상큼한 과일!' } ] },
   { id: 'weather', ask: '어떤 날씨를 좋아해?', choices: [
     { tag: 'rain', text: '비 오는 날' }, { tag: 'sun', text: '맑은 날' }, { tag: 'night', text: '별이 가득한 밤' } ] },
-  { id: 'story', ask: '무슨 이야기를 해 줄까?', choices: [
+  { id: 'story', ask: '내 이야기 하나 들려줄까? 어떤 이야기가 좋아?', choices: [
     { tag: 'adventure', text: '신나는 모험 이야기' }, { tag: 'funny', text: '웃긴 이야기' }, { tag: 'secret', text: '조용한 비밀 이야기' } ] },
 ];
 

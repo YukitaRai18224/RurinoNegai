@@ -53,7 +53,7 @@ canvas { display: block; width: 100vw; height: 100vh; }
 .dlg-main { flex: 1; min-width: 0; }
 .dlg-head { font-size: 15px; margin-bottom: 4px; } #dlg-hearts { font-size: 13px; margin-left: 6px; } #dlg-gain { color: #d6457a; font-weight: 700; margin-left: 6px; }
 #dlg-text { min-height: 44px; font-size: 16px; line-height: 1.5; white-space: pre-wrap; }
-#dlg-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; max-height: 38vh; overflow-y: auto; }
+#dlg-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; max-height: 42vh; overflow-y: auto; }
 #dlg-choices button { border: 0; background: #7b8cde; color: #fff; padding: 8px 14px; border-radius: 10px; cursor: pointer; font-size: 15px; }
 #dlg-choices button.next { background: #bbb; }
 
@@ -140,6 +140,6 @@ body.concerting #hud, body.concerting #interact-hint, body.concerting #banner { 
 #tut-modal { position: fixed; inset: 0; background: rgba(8,6,24,.6); display: flex; align-items: center; justify-content: center; z-index: 9; }
 #tut-modal .card { background: #fffaf0; color: #3a3040; border-radius: 18px; padding: 20px 24px; width: min(520px, 92vw); max-height: 92vh; overflow-y: auto; box-sizing: border-box; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5); line-height: 1.6; }
 #tut-modal h2 { margin: 0 0 10px; font-size: 21px; } #tut-mbody ul { text-align: left; margin: 0 0 10px; padding-left: 4px; list-style: none; } #tut-mbody li { margin: 5px 0; }
-#tut-modal .mbtns { margin-top: 14px; display: flex; gap: 8px; justify-content: center; } #tut-modal button { border: 0; border-radius: 10px; padding: 10px 18px; background: #7b8cde; color: #fff; font-weight: 700; font-size: 15px; cursor: pointer; } #tut-modal #tut-no { background: #aaa; }
+#tut-modal .mbtns { margin: 6px 0 -20px; padding: 8px 0 20px; display: flex; gap: 8px; justify-content: center; position: sticky; bottom: -20px; background: #fffaf0; } #tut-modal button { border: 0; border-radius: 10px; padding: 10px 18px; background: #7b8cde; color: #fff; font-weight: 700; font-size: 15px; cursor: pointer; } #tut-modal #tut-no { background: #aaa; }
 body.concerting #tut { display: none; }
 #panel, #inv { z-index: 7; }   /* 터치 버튼, 하늘 버튼보다 위 */
