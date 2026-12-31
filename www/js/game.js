@@ -49,7 +49,8 @@ function totalStarsOf(sv) { return REGION_ORDER.reduce((n, id) => n + (sv.collec
 function regionStars(id) { return (save.collected[id] || []).length; }
 function totalStars() { return REGION_ORDER.reduce((n, id) => n + regionStars(id), 0); }
 function keysEarned() { const t = totalStars(); return KEY_THRESHOLDS.filter(k => t >= k).length; }
-function pendingKeys() { return keysEarned() - save.keyTowns.length; }
+function pendingKeys() { return keysEarned() - save.keyTowns.length; }      // 아직 쓰지 않고 가방에 있는 열쇠 수
+const canUnlock = id => KEY_TOWNS.includes(id) && !save.keyTowns.includes(id) && pendingKeys() > 0;
 function isOpen(id) {
   if (id === 'rain') return true;
   if (id === 'cats') return totalStars() >= CAT_UNLOCK_STARS;
@@ -268,7 +269,7 @@ const zoneIndexAt = (px, py) => { const tx = Math.floor(px / TILE), ty = Math.fl
 const zoneName = () => (curZone >= 0 && map.zones[curZone].name) || '';
 function trackZone() {      // 구역이 바뀌면 이름 표시
   const zi = zoneIndexAt(player.x, player.y);
-  if (zi >= 0 && zi !== curZone) { curZone = zi; updateHud(); if (zoneName()) showBanner(zoneName()); }
+  if (zi >= 0 && zi !== curZone) { curZone = zi; updateHud(); if (zoneName() && !noticeHeld()) showBanner(zoneName()); }
 }
 function enterRegion(id, spawnTile, announce = true) {
   if (hs) { endHide(); toast('🐾 다른 곳으로 이동해서 숨바꼭질이 끝났어요'); }
@@ -297,6 +298,7 @@ addEventListener('keydown', e => {
   if (concert) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) { if (!e.repeat) concertWave(); } else if (e.code === 'Escape' && concert.phase !== 'end') { concert.phase = 'end'; leaveConcert(); } e.preventDefault(); return; }
   if (tutModalOpen()) { if (!e.repeat) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) $('tut-ok').click(); else if (e.code === 'Escape' && !$('tut-no').classList.contains('hidden')) $('tut-no').click(); } e.preventDefault(); return; }
   if (narrationOpen()) { if (['Space', 'Enter', 'KeyE'].includes(e.code)) closeNarration(); e.preventDefault(); return; }
+  if (keyModalOpen()) { if (!e.repeat) { if (e.code === 'Escape') closeKeyModal(); else if (/^Digit[1-3]$/.test(e.code)) useKey(lockedTowns()[+e.code.slice(5) - 1]); } e.preventDefault(); return; }
   if (monteOpen()) { if (e.code === 'Escape') closeMonte(); else if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) montePick(+e.code.slice(-1) - 1); e.preventDefault(); return; }
   if (puzzleOpen()) { if (!e.repeat) { if (e.code === 'Escape') closePuzzle(); else if (['Space', 'Enter', 'KeyE'].includes(e.code)) puzzleGo(); else if (/^Digit[1-4]$/.test(e.code)) puzzleAnswer(+e.code.slice(5) - 1); } e.preventDefault(); return; }
   if (shopOpen()) { if (e.code === 'Escape') closeShop(); e.preventDefault(); return; }
@@ -344,9 +346,10 @@ function closeNarration() { $('narration').classList.add('hidden'); }
 $('narration-ok').onclick = closeNarration;
 
 // ---------- UI ----------
-let toastTimer, bannerTimer;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.toggle('up', dialogOpen()); t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400); }
-function showBanner(msg) { const b = $('banner'); b.textContent = msg; b.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), 2200); }
+let toastTimer, bannerTimer, noticeUntil = 0;
+const noticeHeld = () => performance.now() < noticeUntil;      // 열쇠 획득처럼 놓치면 안 되는 알림이 떠 있는 동안에는 별 줍기·구역 이름이 덮어쓰지 않음
+function toast(msg, ms = 2400) { const t = $('toast'); t.textContent = msg; t.classList.toggle('up', dialogOpen()); t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
+function showBanner(msg, ms = 2200) { const b = $('banner'); b.textContent = msg; b.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), ms); }
 function updateHud() {
   const t = totalStars();
   $('total-stars').textContent = t; $('coins').textContent = save.coins;
@@ -354,6 +357,8 @@ function updateHud() {
   const goals = [[CAT_UNLOCK_STARS, '고양이들의 마을'], ...KEY_THRESHOLDS.map(k => [k, '열쇠']), [SKY_UNLOCK_STARS, '하늘의 성']];
   const next = goals.find(([n]) => t < n);
   $('hud-next').textContent = next ? `다음 보상: ${next[1]} (별 ${next[0]}개)` : '모든 보상을 받았어요!';
+  const nk = pendingKeys(), bag = $('btn-inv');      // 쓰지 않은 열쇠가 있으면 가방 버튼에 표시
+  bag.textContent = nk > 0 ? `🎒 🔑${nk}` : '🎒'; bag.classList.toggle('haskey', nk > 0); bag.title = nk > 0 ? '가방 (I) · 쓸 수 있는 열쇠가 있어요' : '가방 (I)';
   renderPanel(); renderInv();
 }
 function renderPanel() {
@@ -363,7 +368,7 @@ function renderPanel() {
   }).join('');
   $('region-list').innerHTML = REGION_ORDER.map(id => {
     const d = REGIONS[id], open = isOpen(id);
-    const state = open ? '<span class="open">열림</span>' : `<span class="lock">🔒 ${unlockText(id)}</span>`;
+    const state = open ? '<span class="open">열림</span>' : `<span class="lock">${canUnlock(id) ? '🔑 열쇠 사용 가능' : '🔒 ' + unlockText(id)}</span>`;
     return `<li><span>${d.icon} ${d.name} (${regionStars(id)}/${d.stars})</span>${state}</li>`;
   }).join('');
 }
@@ -381,24 +386,26 @@ $('btn-reset').onclick = () => {      // confirm() 대신 2단계 버튼 (confir
   save = freshSave(); save.coins = 0; persist(); $("panel").classList.add("hidden"); for (const k in mapCache) delete mapCache[k]; sit = null; gaze = false; enterRegion("rain"); applyCompanions(); showTutModal('welcome');
 };
 
-function checkKeyModal() {
-  const pend = pendingKeys();
-  const modal = $('modal');
-  if (pend <= 0) { modal.classList.add('hidden'); return; }
-  const choices = KEY_TOWNS.filter(id => !save.keyTowns.includes(id));
-  $('key-choices').innerHTML = '';
-  for (const id of choices) {
-    const b = document.createElement('button');
-    b.textContent = `${REGIONS[id].icon} ${REGIONS[id].name}`;
-    b.onclick = () => {
-      save.keyTowns.push(id); persist(); sfx(880, .25, 'triangle');
-      toast(`${REGIONS[id].icon} ${REGIONS[id].name}이(가) 열렸어요! 비가 내리는 마을의 문으로 가 보세요.`);
-      updateHud(); checkKeyModal();
-    };
-    $('key-choices').appendChild(b);
-  }
-  modal.classList.remove('hidden');
+// ---------- 열쇠 ----------
+// 별 20·40·60개에 하나씩 얻어 가방에 보관(가진 수 = 얻은 수 − 열쇠로 연 마을 수). 가방의 「열쇠 사용」을 눌러야 열 마을을 고르는 창이 뜸
+const keyModalOpen = () => !$('modal').classList.contains('hidden');
+const lockedTowns = () => KEY_TOWNS.filter(id => !save.keyTowns.includes(id));
+function openKeyModal() {
+  const n = pendingKeys(); if (n <= 0) return;
+  for (const k in keys) keys[k] = false;
+  $('key-text').textContent = `어느 마을의 문을 열까요? (가진 열쇠 ${n}개)`;
+  $('key-choices').innerHTML = lockedTowns().map(id => `<button data-town="${id}">${REGIONS[id].icon} ${REGIONS[id].name}</button>`).join('');
+  $('modal').classList.remove('hidden');
 }
+function closeKeyModal() { $('modal').classList.add('hidden'); }
+function useKey(id) {
+  if (pendingKeys() <= 0 || !lockedTowns().includes(id)) return;
+  save.keyTowns.push(id); persist(); closeKeyModal(); toggleInv(false); updateHud(); sfx(880, .25, 'triangle');
+  const left = pendingKeys();
+  toast(`🔓 ${REGIONS[id].icon} ${REGIONS[id].name}이 열렸어요! 비가 내리는 마을의 문으로 가 보세요.${left ? ` (남은 열쇠 ${left}개)` : ''}`, 4000);
+}
+$('key-choices').onclick = e => { const b = e.target.closest('[data-town]'); if (b) useKey(b.dataset.town); };
+$('key-later').onclick = closeKeyModal;
 
 // ---------- 별 / 문 ----------
 function collectStars() {
@@ -411,15 +418,15 @@ function collectStars() {
       got.push(i); tutEvent('star'); save.coins += COIN_PER_STAR; sfx(980 + got.length * 12, .15);
       const after = totalStars();
       persist(); updateHud();
-      toast(`⭐ 별 발견! 🪙 +${COIN_PER_STAR}`);
+      if (!noticeHeld()) toast(`⭐ 별 발견! 🪙 +${COIN_PER_STAR}`);
       announceMilestones(before, after);
-      checkKeyModal();
     }
   });
 }
 function announceMilestones(a, b) {
   const crossed = n => a < n && b >= n;
   if (crossed(CAT_UNLOCK_STARS)) toast('🐱 고양이들의 마을이 열렸어요!');
+  if (KEY_THRESHOLDS.some(crossed)) { noticeUntil = performance.now() + 4000; showBanner('🔑 열쇠를 얻었어요!', 4000); sfx(1320, .3, 'triangle'); toast('🎒 가방에서 「열쇠 사용」을 누르면 원하는 때에 마을 하나를 골라 열 수 있어요', 4000); }
   if (crossed(SKY_UNLOCK_STARS)) toast('🏰 하늘의 성이 열렸어요!');
   if (b === 100) toast('🌟 모든 별을 모았어요!');
 }
@@ -430,7 +437,7 @@ function checkGates() {
     if (isOpen(g.to)) { if (d < TILE * 0.6) return travel(g); }
     else if (d < TILE * 1.3 && time - gateMsgAt > 2.5) {
       gateMsgAt = time;
-      toast(`🔒 ${REGIONS[g.to].name} — ${unlockText(g.to)}가 필요해요`);
+      toast(canUnlock(g.to) ? `🔒 ${REGIONS[g.to].name} — 🔑 가방에서 「열쇠 사용」을 누르면 열 수 있어요` : `🔒 ${REGIONS[g.to].name} — ${unlockText(g.to)}가 필요해요`);
     }
   }
 }
@@ -454,7 +461,7 @@ function update(dt) {
   }
   if (concert) { updateConcert(dt); return; }
   updateParticles(dt);
-  if (paused || dialogOpen() || narrationOpen() || !$('modal').classList.contains('hidden') || !$('timeslip').classList.contains('hidden') || monteOpen() || tutModalOpen()) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
+  if (paused || dialogOpen() || narrationOpen() || keyModalOpen() || !$('timeslip').classList.contains('hidden') || monteOpen() || tutModalOpen()) { if (dialogOpen()) for (const k in keys) keys[k] = false; return; }
   if (hs) updateHide(dt);
   if (hs && hs.phase === 'count') return;          // 셋을 세는 동안은 움직이지 않음
   advanceTime(dt); updatePet(dt); updateFollowers(dt); updateCats(dt); if (!hs) checkPairScenes();
@@ -1258,7 +1265,9 @@ function tailPieceHtml() {      // 꼬리 조각 모으기 현황 (생선을 한
 }
 function renderInv() {
   $('hud-fruit').textContent = FRUIT_ORDER.map(f => `${FRUITS[f].icon}${count(f)}`).join(' ');
-  $('inv-list').innerHTML = FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('') +
+  const nk = pendingKeys();
+  $('inv-list').innerHTML = (nk > 0 ? `<li class="key"><span class="ic">🔑</span><span class="nm">열쇠 × ${nk}<small>잠긴 마을 하나를 골라 문을 열 수 있어요</small></span><button data-key>열쇠 사용</button></li>` : '') +
+    FRUIT_ORDER.map(f => `<li><span class="ic">${FRUITS[f].icon}</span><span class="nm">${FRUITS[f].name} × ${count(f)}<small>먹으면: ${FRUITS[f].buff}</small></span><button data-eat="${f}" ${count(f) ? '' : 'disabled'}>먹기</button></li>`).join('') +
     FLOWER_ORDER.filter(s => count('flower_' + s) > 0).map(s => `<li><span class="ic">${FLOWERS[s].icon}</span><span class="nm">${FLOWERS[s].name} × ${count('flower_' + s)}<small>길에서 딴 꽃 · 선물하거나 팔 수 있어요</small></span><button disabled>선물/판매</button></li>`).join('') +
     CANDY_ORDER.filter(k => k === 'candy' || count(k) > 0).map(k => `<li><span class="ic">${CANDIES[k].icon}</span><span class="nm">${CANDIES[k].name} × ${count(k)}<small>${CANDIES[k].desc}</small></span><button disabled>선물용</button></li>`).join('') +
     (count('feather') ? `<li><span class="ic">🪶</span><span class="nm">퀸의 깃털 × ${count('feather')}<small>산 가격 🪙 ${featherInfo(cal.week).buy} · 토요일까지 촌장의 상점에서 팔 수 있어요 (시세는 오전·오후에 바뀌어요)</small></span><button disabled>판매용</button></li>` : '') +
@@ -1300,6 +1309,7 @@ function useItem(k) {
   toast(`${ITEMS[k].icon} ${ITEMS[k].name}을(를) 사용했어요 — ${ITEMS[k].desc}`);
 }
 $('inv-list').addEventListener('click', e => {
+  if (e.target.closest('[data-key]')) return openKeyModal();
   const b = e.target.closest('[data-eat]'), u = e.target.closest('[data-use]'), w = e.target.closest('[data-wear]'), dr = e.target.closest('[data-drink]'), rk = e.target.closest('[data-rock]'), tr = e.target.closest('[data-trash]'), ha = e.target.closest('[data-halo]');
   if (b) eatFruit(b.dataset.eat); else if (u) useItem(u.dataset.use); else if (w) toggleWear(w.dataset.wear); else if (dr) drinkJuice(dr.dataset.drink); else if (tr) { save.inventory[tr.dataset.trash] = 0; persist(); updateHud(); toast('🪶 빛바랜 깃털을 바람에 날려 보냈어요'); }
   else if (ha) ha.dataset.halo === 'put' ? putHalo() : takeHalo();
@@ -2050,7 +2060,6 @@ updateClock();
 enterRegion(startId, null, true);
 applyCompanions();
 if (save.tut === 'new') showTutModal('welcome');
-checkKeyModal();
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -2058,5 +2067,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-window.__game = { pet, camera, startCat, pickFish, fishReady, craftTail, petHit, gateHold: () => gateHold, tutTarget, tutStep, showTutModal, putHalo, takeHalo, hideState: () => hs, hideSpot, startHide, featherInfo, featherPrice, buildRegion, placeRock, pickupRock, gatherStone, stoneReady, puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); checkKeyModal(); }, enterRegion, isOpen };
+window.__game = { pendingKeys, openKeyModal, useKey, pet, camera, startCat, pickFish, fishReady, craftTail, petHit, gateHold: () => gateHold, tutTarget, tutStep, showTutModal, putHalo, takeHalo, hideState: () => hs, hideSpot, startHide, featherInfo, featherPrice, buildRegion, placeRock, pickupRock, gatherStone, stoneReady, puzzle: () => pz, PUZZLES, openPuzzle, joinCompanion, leaveCompanion, followers: () => followers, applyCompanions, playPairScene, companions: () => save.companions, toggleGaze, gazeState: () => gaze, sitRock, standUp, gatherFlower, sitState: () => sit, monteState: () => monte, montePick, monteStart, openMonte, monteLeft, startConcert: () => enterConcert(), concertState: () => concert, concertWave, tickets: () => save.tickets, setDlg: () => { dlg = { npcId: 'blue', last: null }; }, openSlip, slipTo, calOf: () => cal, setGt: v => { save.gt = v; updateClock(); }, buyOutfit, toggleWear, openShop, sellFruit, buyThing, get coins() { return save.coins; }, gather, eatFruit, get nearFruit() { return nearFruit; }, buffOn, startTalk, get nearNpc() { return nearNpc; }, addAffection, get dlg() { return dlg; }, get save() { return save; }, get map() { return map; }, get player() { return player; }, totalStars, collectAll(id) { const m = buildRegion(id), before = totalStars(); save.collected[id] = m.stars.map((_, i) => i); persist(); updateHud(); announceMilestones(before, totalStars()); }, enterRegion, isOpen };
 })();
