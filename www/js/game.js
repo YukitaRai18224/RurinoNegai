@@ -349,9 +349,25 @@ $('narration-ok').onclick = closeNarration;
 
 // ---------- UI ----------
 let toastTimer, bannerTimer, noticeUntil = 0;
-const noticeHeld = () => performance.now() < noticeUntil;      // 열쇠 획득처럼 놓치면 안 되는 알림이 떠 있는 동안에는 별 줍기·구역 이름이 덮어쓰지 않음
+const noticeHeld = () => performance.now() < noticeUntil;      // 열쇠 획득처럼 놓치면 안 되는 알림이 떠 있는 동안에는 구역 이름이 덮어쓰지 않음
 function toast(msg, ms = 2400) { const t = $('toast'); t.textContent = msg; t.classList.toggle('up', dialogOpen()); t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
 function showBanner(msg, ms = 2200) { const b = $('banner'); b.textContent = msg; b.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), ms); }
+// 「별을 찾았다!」 메시지. 게임을 멈추지 않고 글자만 띄우므로 떠 있는 동안에도 계속 움직일 수 있음
+const STAR_MSG_MS = 2200;      // style.css 의 starmsg 길이와 같게
+let starMsgTimer;
+const starMsgOn = () => $('star-msg').classList.contains('show');
+function showStarMsg(n) {
+  const m = $('star-msg'); m.classList.remove('show', 'top'); $('star-coin').textContent = `🪙 +${COIN_PER_STAR * n}`;
+  fitStarMsg(); void m.offsetWidth; m.classList.add('show');      // 연달아 주우면 처음부터 다시 뜸
+  clearTimeout(starMsgTimer); starMsgTimer = setTimeout(() => m.classList.remove('show'), STAR_MSG_MS);
+}
+function fitStarMsg() {       // 지금 자리(정보 줄 바로 아래, .top 이면 화면 맨 위)가 루리나 마을 이름·열쇠 알림과 겹치고 다른 자리는 비어 있으면 그쪽으로 비켜남
+  const m = $('star-msg'), b = $('banner'), hud = $('hud').getBoundingClientRect(), h = m.offsetHeight, now = +m.classList.contains('top');
+  const foot = player.y - camera.y + 14, inLine = Math.abs(player.x - camera.x - innerWidth / 2) < m.offsetWidth / 2 + 30;
+  const busy = y => (inLine && foot > y && foot - SPRITE - 12 < y + h) || (b.classList.contains('show') && b.offsetTop + 6 < y + h && b.offsetTop + b.offsetHeight > y);
+  const spots = [hud.bottom + 8, hud.top]; if (busy(spots[now]) && !busy(spots[1 - now])) m.classList.toggle('top');
+}
+const starMsgOnTut = () => { const m = $('star-msg'); return starMsgOn() && !m.classList.contains('top') && m.offsetLeft < 345; };      // 좁은 화면에서 튜토리얼 카드 자리에 떠 있는지
 function updateHud() {
   const t = totalStars();
   $('total-stars').textContent = t; $('coins').textContent = save.coins;
@@ -411,7 +427,7 @@ $('key-later').onclick = closeKeyModal;
 
 // ---------- 별 / 문 ----------
 function collectStars() {
-  const got = save.collected[region] || (save.collected[region] = []);
+  const got = save.collected[region] || (save.collected[region] = []); let found = 0;
   map.stars.forEach((s, i) => {
     if (got.includes(i)) return;
     const dx = (s.x + 0.5) * TILE - player.x, dy = (s.y + 0.5) * TILE - player.y;
@@ -419,11 +435,11 @@ function collectStars() {
       const before = totalStars();
       got.push(i); tutEvent('star'); save.coins += COIN_PER_STAR; sfx(980 + got.length * 12, .15);
       const after = totalStars();
-      persist(); updateHud();
-      if (!noticeHeld()) toast(`⭐ 별 발견! 🪙 +${COIN_PER_STAR}`);
+      persist(); updateHud(); found++;
       announceMilestones(before, after);
     }
   });
+  if (found) showStarMsg(found);
 }
 function announceMilestones(a, b) {
   const crossed = n => a < n && b >= n;
@@ -455,7 +471,7 @@ function blocked(px, py) {
   return false;
 }
 function update(dt) {
-  time += dt; updateTut(dt); updatePetHover();
+  time += dt; if (starMsgOn()) fitStarMsg(); updateTut(dt); updatePetHover();
   if (fadeDir) {
     fade += fadeDir * dt * 4;
     if (fade >= 1 && fadeDir > 0) { fade = 1; fadeDir = -1; fadeCb && fadeCb(); }
@@ -1377,7 +1393,7 @@ function tutEvent(name, amount = 1) {
   if ((tutAcc += amount) >= (s.need || 1)) { tutDone = 1.1; sfx(1200, .15, 'triangle'); }
 }
 function updateTut(dt) {
-  const s = tutStep(), show = !!s && !concert && !gaze && !tutModalOpen() && $('panel').classList.contains('hidden') && $('inv').classList.contains('hidden');
+  const s = tutStep(), show = !!s && !concert && !gaze && !tutModalOpen() && !starMsgOnTut() && $('panel').classList.contains('hidden') && $('inv').classList.contains('hidden');
   $('tut').classList.toggle('hidden', !show); if (!s) return;
   if (tutDone > 0 && !dialogOpen() && (tutDone -= dt) <= 0) {
     tutDone = 0; tutAcc = 0;
