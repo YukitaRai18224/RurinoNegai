@@ -13,8 +13,9 @@ function loadImage(key, src) {
   img.onload = () => { IMAGES[key] = img; };
   img.src = src; // 없으면 조용히 무시
 }
-['ruri', ...NPC_ORDER, ...CAT_ORDER].forEach(id => loadImage(id, `assets/characters/${id}.png`));
+['ruri', 'ruri_side', 'ruri_back', ...NPC_ORDER, ...CAT_ORDER].forEach(id => loadImage(id, `assets/characters/${id}.png`));
 OUTFIT_ORDER.forEach(id => loadImage('outfit_' + id, `assets/outfits/${id}.png`));
+for (const v in OUTFIT_VIEWS) OUTFIT_VIEWS[v].own.forEach(id => loadImage(`outfit_${id}_${v}`, `assets/outfits/${id}_${v}.png`));   // 옆·뒤를 볼 때의 장식
 
 // ---------- 유틸 ----------
 function mulberry32(a) {
@@ -275,7 +276,7 @@ function enterRegion(id, spawnTile, announce = true) {
   if (hs) { endHide(); toast('🐾 다른 곳으로 이동해서 숨바꼭질이 끝났어요'); }
   save.region = id; region = id; map = buildRegion(id); gateHold = null;
   const [sx, sy] = spawnTile || map.spawn;
-  player = { x: (sx + 0.5) * TILE, y: (sy + 0.5) * TILE, face: [0, 1], walk: 0 };
+  player = { x: (sx + 0.5) * TILE, y: (sy + 0.5) * TILE, face: [0, 1], dir: 'down', walk: 0 };   // face: 마지막으로 움직인 방향, dir: 바라보는 쪽(DIRS)
   curZone = zoneIndexAt(player.x, player.y);
   initParticles(); persist(); updateHud(); nearNpc = null; nearFruit = null;
   if (announce) showBanner(`${map.def.icon} ${map.def.name}` + (zoneName() ? ` · ${zoneName()}` : ''));
@@ -287,6 +288,7 @@ function travel(gate) {
     const dest = buildRegion(to);
     const back = dest.gates.find(g => g.to === from);
     enterRegion(to, back ? back.spawn : null); gateHold = back || null;
+    if (back) turn(...back.dir);      // 문을 등지고 나옴
     sfx(520, .12, 'triangle');
   });
 }
@@ -469,7 +471,7 @@ function update(dt) {
   let dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
   if (gateHold && ((!dx && !dy) || Math.hypot((gateHold.x + .5) * TILE - player.x, (gateHold.y + .5) * TILE - player.y) > TILE * 2.5)) gateHold = null;
   if (dx || dy) {
-    const l = Math.hypot(dx, dy); dx /= l; dy /= l; player.face = [dx, dy]; player.walk += dt * 10;
+    const l = Math.hypot(dx, dy); dx /= l; dy /= l; player.face = [dx, dy]; player.walk += dt * 10; turn(dx, dy);
     const sp = SPEED * (buffOn('apple') ? 1.3 : 1), nx = player.x + dx * sp * dt, ny = player.y + dy * sp * dt;
     const ox = player.x, oy = player.y;
     if (!blocked(nx, player.y)) player.x = nx;
@@ -478,6 +480,18 @@ function update(dt) {
   }
   collectStars(); checkGates(); updateNearNpc(); updateBuffHud(); trackZone();
 }
+
+// ---------- 루리가 바라보는 쪽 ----------
+const DIRS = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] };
+function turn(dx, dy) {          // 걷는 쪽을 봄. 대각선으로 걸을 때는 보고 있던 쪽을 유지하고, 둘 다 아니면 좌우를 먼저 봄
+  const h = dx < 0 ? 'left' : dx > 0 ? 'right' : '', v = dy < 0 ? 'up' : dy > 0 ? 'down' : '';
+  if (player.dir !== h && player.dir !== v) player.dir = h || v;
+}
+function lookAt(x, y) {          // 그 자리(px)를 바라봄. 바위에 앉아 있을 때는 그대로
+  const dx = x - player.x, dy = y - player.y; if (sit || (!dx && !dy)) return;
+  player.dir = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
+}
+const lookAtTile = o => lookAt((o.x + .5) * TILE, (o.y + .5) * TILE);
 
 // ---------- 분위기 파티클 ----------
 function initParticles() {
@@ -674,10 +688,23 @@ function render() {
 }
 
 const SPRITE = TILE * 1.35;   // 1:1 캐릭터 이미지 표시 크기
-// 착용 중인 장식 이미지 (뒤쪽 / 앞쪽)
-function equippedLayers() {
-  const pickImgs = slots => slots.map(s => save.equipped[s]).filter(Boolean).map(o => IMAGES['outfit_' + o]).filter(Boolean);
-  return { back: pickImgs(OUTFIT_BACK), front: pickImgs(OUTFIT_FRONT) };
+const mirrors = new Map();
+function mirrored(im) {       // 좌우를 뒤집은 그림 (뒷모습에서는 정면과 좌우가 반대)
+  if (im && !mirrors.has(im)) {
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = im.width; c.height = im.height;
+    g.translate(c.width, 0); g.scale(-1, 1); g.drawImage(im, 0, 0); mirrors.set(im, c);
+  }
+  return mirrors.get(im);
+}
+function outfitImage(id, view) {
+  const plain = IMAGES['outfit_' + id], own = IMAGES[`outfit_${id}_${view}`];
+  return own || (view === 'back' ? mirrored(IMAGES[`outfit_${id}_side`] || plain) : plain);
+}
+// 착용 중인 장식 이미지 (루리 그림의 뒤쪽 / 앞쪽). 방향별 규칙은 outfits.js 의 OUTFIT_VIEWS
+function equippedLayers(view = 'front') {
+  const V = OUTFIT_VIEWS[view];
+  const pickImgs = slots => slots.map(s => save.equipped[s]).filter(o => o && !V.hide.includes(o)).map(o => outfitImage(o, view)).filter(Boolean);
+  return { back: pickImgs(V.under), front: pickImgs(V.over) };
 }
 const portraitCache = {};
 function portraitFor(speakerId) {     // 대화창 얼굴: 루리는 착용한 장식을, NPC는 선물받은 돌사탕을 합성
@@ -702,12 +729,14 @@ function portraitFor(speakerId) {     // 대화창 얼굴: 루리는 착용한 �
     return (portraitCache[key] = c.toDataURL());
   } catch { return plain; }
 }
-function drawChar(id, x, footY, flip, bob, label, fallback, size = SPRITE) {
+const LABEL_UP = { halo: 9, cat_ears: 5, straw_hat: 3 };      // 머리 장식을 가리지 않게 이름을 올리는 높이(px)
+function drawChar(id, x, footY, flip, bob, label, fallback, size = SPRITE, view = 'front') {      // view: 루리가 보는 방향의 그림
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, footY, 16, 6, 0, 0, 7); ctx.fill();
-  const im = IMAGES[id];
+  if (!IMAGES[id + '_' + view]) view = 'front';        // 방향 그림이 없으면 정면 그림으로
+  const im = IMAGES[view === 'front' ? id : id + '_' + view];
   if (im) {
     ctx.save(); ctx.translate(x, 0); if (flip) ctx.scale(-1, 1);
-    const L = id === 'ruri' ? equippedLayers() : null, dy = footY - size + 4 - bob;
+    const L = id === 'ruri' ? equippedLayers(view) : null, dy = footY - size + 4 - bob;
     if (L) L.back.forEach(i => ctx.drawImage(i, -size / 2, dy, size, size));
     ctx.drawImage(im, -size / 2, dy, size, size);
     if (L) L.front.forEach(i => ctx.drawImage(i, -size / 2, dy, size, size));
@@ -718,20 +747,19 @@ function drawChar(id, x, footY, flip, bob, label, fallback, size = SPRITE) {
     ctx.fillStyle = '#ffe3c8'; ctx.beginPath(); ctx.arc(x, footY - 20 - bob, 13, 0, 7); ctx.fill();
   }
   ctx.font = '700 12px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = '#fff';
-  const ly = footY - size + 2 - bob - (id === 'ruri' && save.equipped.head === 'halo' ? 9 : 0);   // 머리 위 헤일로를 가리지 않게
+  const ly = footY - size + 2 - bob - (id === 'ruri' && LABEL_UP[save.equipped.head] || 0);
   ctx.strokeText(label, x, ly); ctx.fillText(label, x, ly);
 }
-let facingLeft = false;
+const VIEW_OF = { down: 'front', up: 'back', left: 'side', right: 'side' };      // 옆모습 그림은 오른쪽을 보므로 왼쪽은 뒤집어 씀
 function drawPlayer() {
-  const moving = keys.up || keys.down || keys.left || keys.right;
-  if (player.face[0] < -0.1) facingLeft = true; else if (player.face[0] > 0.1) facingLeft = false;
+  const moving = keys.up || keys.down || keys.left || keys.right, left = player.dir === 'left', view = VIEW_OF[player.dir];
   if (sit) {
     const fy = player.y + 14; ctx.save(); ctx.translate(0, fy); ctx.scale(1, .86); ctx.translate(0, -fy);
-    drawChar('ruri', player.x, fy, facingLeft, Math.sin(time * 1.5) * 1.2, '루리', '#4f7bd9'); ctx.restore();
+    drawChar('ruri', player.x, fy, left, Math.sin(time * 1.5) * 1.2, '루리', '#4f7bd9', SPRITE, view); ctx.restore();
     ctx.font = `${TILE * .4}px serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#000';
     ctx.globalAlpha = .5 + .5 * Math.sin(time * 2); ctx.fillText('♪', player.x + 26 + Math.sin(time) * 4, player.y - SPRITE * .7 - (time * 14 % 18)); ctx.globalAlpha = 1; return;
   }
-  drawChar('ruri', player.x, player.y + 14, facingLeft, moving ? Math.abs(Math.sin(player.walk)) * 3 : 0, '루리', '#4f7bd9');
+  drawChar('ruri', player.x, player.y + 14, left, moving ? Math.abs(Math.sin(player.walk)) * 3 : 0, '루리', '#4f7bd9', SPRITE, view);
 }
 function drawNpc(n) {
   const x = (n.x + 0.5) * TILE, y = (n.y + 0.5) * TILE + 14, d = NPCS[n.id];
@@ -805,7 +833,7 @@ function updateNearNpc() {
 function tryInteract() {
   if (paused || tutModalOpen() || narrationOpen() || dialogOpen() || (hs && hs.phase === 'count')) return;
   if (sit) { if (gaze) { gaze = false; updateNearNpc(); return; } return standUp(); }
-  if (nearNpc) startTalk(nearNpc.id); else if (nearFruit) gather(nearFruit.i); else if (nearFlower) gatherFlower(nearFlower.i); else if (nearStone) gatherStone(nearStone); else if (nearFish) pickFish(nearFish); else if (nearCat) startCat(nearCat.id); else if (nearRock) sitRock(nearRock); else if (nearFollower) startTalk(nearFollower.id); else if (nearPet) foundPet();
+  if (nearNpc) { lookAtTile(nearNpc); startTalk(nearNpc.id); } else if (nearFruit) gather(nearFruit.i); else if (nearFlower) gatherFlower(nearFlower.i); else if (nearStone) gatherStone(nearStone); else if (nearFish) pickFish(nearFish); else if (nearCat) { lookAtTile(nearCat); startCat(nearCat.id); } else if (nearRock) sitRock(nearRock); else if (nearFollower) { lookAt(nearFollower.x, nearFollower.y); startTalk(nearFollower.id); } else if (nearPet) foundPet();
 }
 
 // ---------- 콩콩이 클릭 ----------
@@ -829,7 +857,7 @@ canvas.addEventListener('pointerup', e => {
   const p = petPress; if (!p || p.id !== e.pointerId) return; petPress = null;
   if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 30 || !canClickPet()) return;
   if (hs) return foundPet();
-  $('btn-sky').classList.add('hidden'); startTalk('kongkong');      // 앉은 채로도 놀 수 있음 (하늘 버튼은 대화가 끝나면 다시 나옴)
+  $('btn-sky').classList.add('hidden'); lookAt(pet.x, pet.y); startTalk('kongkong');      // 앉은 채로도 놀 수 있음 (하늘 버튼은 대화가 끝나면 다시 나옴)
 });
 canvas.addEventListener('pointercancel', () => { petPress = null; });
 canvas.addEventListener('pointermove', e => { mouse = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; });
@@ -930,7 +958,7 @@ function placeRock() {        // 바라보는 쪽 타일부터, 막혀 있으면
   if (list.length >= PLACED_ROCK_MAX) return toast(`이 지역에는 인공 바위를 더 놓을 수 없어요 (최대 ${PLACED_ROCK_MAX}개)`);
   const used = new Set([...map.stars, ...map.npcsAll, ...map.fruits, ...map.flowers, ...map.seats, ...map.stones, ...map.fishes].map(o => o.x + ',' + o.y));
   const free = k => map.reachSet.has(k) && !used.has(k);
-  const px = Math.floor(player.x / TILE), py = Math.floor(player.y / TILE), front = [Math.round(player.face[0]), Math.round(player.face[1])];
+  const px = Math.floor(player.x / TILE), py = Math.floor(player.y / TILE), front = DIRS[player.dir];
   const t = [front, ...DIR8].map(([dx, dy]) => ({ x: px + dx, y: py + dy })).find(t => !(t.x === px && t.y === py) && free(t.x + ',' + t.y) && map.gates.every(g => Math.abs(g.x - t.x) + Math.abs(g.y - t.y) >= 3));
   if (!t) return toast('여기에는 놓을 자리가 없어요. 조금 넓은 곳으로 가 볼까요?');
   used.add(t.x + ',' + t.y); t.stone = stoneSpotNear(t, Math.random, free, map.gates);
@@ -993,7 +1021,7 @@ function drawStone(s) {
 }
 function sitRock(s) {
   tutEvent('sit');
-  sit = { s, back: [player.x, player.y] }; player.x = (s.x + 0.5) * TILE; player.y = (s.y + 0.5) * TILE - 12;
+  sit = { s, back: [player.x, player.y] }; player.dir = 'down'; player.x = (s.x + 0.5) * TILE; player.y = (s.y + 0.5) * TILE - 12;
   for (const k in keys) keys[k] = false; toast('🪨 바위에 앉았어요. 쉬는 동안 시간이 빨리 흘러요 (이동하거나 Space로 일어나기)'); sfx(420, .12, 'sine'); updateNearNpc();
 }
 function standUp() { if (!sit) return; gaze = false; player.x = sit.back[0]; player.y = sit.back[1]; sit = null; updateNearNpc(); }
@@ -1200,7 +1228,7 @@ function updateHide(dt) {
 }
 $('hud-hide').onclick = () => { if (!hs || dialogOpen()) return; endHide(); updateNearNpc(); toast('🐾 숨바꼭질을 그만두었어요'); };
 function foundPet() {
-  const id = 'kongkong', n = NPCS[id], used = Math.max(1, Math.ceil(HIDE_SEC - hs.t)); endHide(); updateNearNpc();
+  const id = 'kongkong', n = NPCS[id], used = Math.max(1, Math.ceil(HIDE_SEC - hs.t)); lookAtTile(hs); endHide(); updateNearNpc();
   let gain = 0, lv = 0;
   if (hideLeft() > 0) { save.hide = save.hide && save.hide.d === today() ? { d: today(), n: save.hide.n + 1 } : { d: today(), n: 1 }; gain = HIDE_GAIN; lv = addAffection(id, gain); }
   persist(); sfx(1100, .25, 'triangle');
@@ -1283,7 +1311,7 @@ function renderInv() {
 // ---------- 옷장 (루리의 의상·장식) ----------
 const previewHtml = o => {
   const base = '<img src="assets/characters/ruri.png" alt="">', ov = `<img src="assets/outfits/${o}.png" alt="">`;
-  return `<span class="pv">${OUTFIT_BACK.includes(OUTFITS[o].slot) ? ov + base : base + ov}</span>`;   // 등 장식은 캐릭터 뒤에
+  return `<span class="pv">${OUTFIT_VIEWS.front.under.includes(OUTFITS[o].slot) ? ov + base : base + ov}</span>`;   // 등 장식은 캐릭터 뒤에
 };
 function wardrobeHtml() {
   const owned = OUTFIT_ORDER.filter(o => save.wardrobe[o]);
@@ -2023,7 +2051,7 @@ function drawConcert() {
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(rx, fy, 28, 8, 0, 0, 7); ctx.fill();
   if (im) {
     L.back.forEach(i => ctx.drawImage(i, rx - S / 2, dy, S, S)); ctx.drawImage(im, rx - S / 2, dy, S, S);
-    OUTFIT_FRONT.filter(sl => sl !== 'hand').map(sl => save.equipped[sl]).filter(Boolean).forEach(o => IMAGES['outfit_' + o] && ctx.drawImage(IMAGES['outfit_' + o], rx - S / 2, dy, S, S));
+    OUTFIT_VIEWS.front.over.filter(sl => sl !== 'hand').map(sl => save.equipped[sl]).filter(Boolean).forEach(o => IMAGES['outfit_' + o] && ctx.drawImage(IMAGES['outfit_' + o], rx - S / 2, dy, S, S));
     const st = IMAGES.outfit_light_stick;
     if (hasStick() && st) { const px = rx - S / 2 + .718 * S, py = dy + .781 * S; ctx.save(); ctx.translate(px, py); ctx.rotate(swing); ctx.drawImage(st, -.718 * S, -.781 * S, S, S); ctx.restore(); }
   }

@@ -78,6 +78,37 @@ def bangs(p, c):
 def star_clip(p, c, col):
     circle(p, c, 40, col)
 
+# ---- 루리의 뒷모습·옆모습 (걷는 방향에 따라 바뀜) ----
+RURI_HAIR = '#4f7bd9'
+def ribbon(p, x, y):
+    for k in (-1, 1): p.poly([(x - 5, y - 5), (x + k * 95, y - 65), (x + k * 95, y + 65)], '#ff7aa8')
+    circle(p, (x, y), 34, '#ff9ec0')
+
+def strands(p, lines):                                   # 머릿결
+    for pts in lines: p.d.line(pts, fill=rgb('#3c63b8'), width=12, joint='curve')
+
+def ruri_hair_back(p):                                   # 뒤에서 본 머리 (gen_outfits.py 에서 목도리를 가리는 데에도 씀)
+    p.ell([162, 100, 862, 740], RURI_HAIR)
+    p.poly([(174, 520), (161, 420), (168, 320), (190, 230), (300, 130), (512, 100), (724, 130), (834, 230), (856, 320), (863, 420), (850, 520), (760, 640), (690, 552), (604, 690), (512, 586), (420, 690), (334, 552), (264, 640)], RURI_HAIR)
+    strands(p, [[(690, 540), (680, 440), (652, 350)], [(512, 574), (512, 400)], [(334, 540), (344, 440), (372, 350)]])
+
+def ruri_side(p, skin, eye, outfit):                     # 오른쪽을 보는 옆모습 (왼쪽은 게임에서 좌우로 뒤집어 씀)
+    p.ell([162, 100, 862, 740], RURI_HAIR)
+    p.ell([622, 732, 722, 832], skin)                                          # 앞으로 내민 손 (손에 든 장식이 여기서 시작)
+    p.ell([396, 890, 518, 960], skin); p.ell([504, 890, 632, 960], skin)
+    p.rr([404, 690, 632, 900], 70, outfit)
+    p.ell([340, 232, 872, 712], skin)                                          # 얼굴
+    p.alpha_ell([628, 556, 714, 616], '#ff7a90', 150)
+    cx = 734
+    p.ell([cx - 38, 440, cx + 38, 580], '#2a2236', 10); p.ell([cx - 28, 455, cx + 28, 575], eye, 0)
+    p.d.ellipse([cx - 12, 490, cx + 26, 570], fill=(35, 28, 48, 255))
+    circle(p, (cx + 12, 482), 15, '#ffffff', 0); circle(p, (cx - 8, 548), 8, '#ffffff', 0)
+    p.d.arc([706, 574, 784, 634], 20, 155, fill=OL, width=11)
+    p.poly([(174, 520), (161, 420), (168, 320), (190, 230), (300, 130), (512, 100), (724, 130), (834, 230), (858, 352), (800, 312), (744, 412), (690, 312), (640, 418), (612, 352), (602, 520), (562, 644), (510, 552), (442, 690), (374, 572), (290, 666), (246, 560)], RURI_HAIR)   # 앞머리와 옆머리
+    strands(p, [[(510, 540), (516, 440), (498, 360)], [(374, 560), (378, 460), (398, 380)], [(246, 548), (246, 450), (268, 380)]])
+    ribbon(p, 396, 222)
+    p.ell([328, 738, 428, 838], skin)                                          # 뒤로 흔든 손
+
 # ---- 고양이 (고양이들의 마을에 사는 네 발 고양이, 앉은 정면) ----
 def tube(p, pts, r, cols, ol=14):
     """둥근 끝을 가진 굵은 곡선(꼬리). cols: [(끝 비율, 색), ...]"""
@@ -132,6 +163,10 @@ def build(cid):
         hair, eye, outfit = '#4f7bd9', '#6fb1ff', '#7fc4ff'
         back_hair(p, hair, 'short'); body(p, outfit, skin); face(p, skin, eye); bangs(p, hair)
         p.poly([(700, 200), (800, 140), (800, 270)], '#ff7aa8'); p.poly([(700, 200), (610, 140), (610, 270)], '#ff7aa8'); circle(p, (705, 205), 34, '#ff9ec0')
+    elif cid == 'ruri_back':                                # 뒷모습: 리본은 왼쪽 머리에 있으므로 뒤에서 보면 왼쪽에 보임
+        body(p, '#7fc4ff', skin); ruri_hair_back(p); ribbon(p, S - 705, 205)
+    elif cid == 'ruri_side':
+        ruri_side(p, skin, '#6fb1ff', '#7fc4ff')
     elif cid == 'chief':
         hair, eye, outfit = '#23232e', '#8a7ab0', '#3a4a5a'; skin = '#fbe0cc'   # 20대 후반 · 검은 장발 · 쿨
         back_hair(p, hair, 'long'); body(p, outfit, skin); p.rr([380, 780, 644, 815], 10, '#c8a45a', 10)
@@ -241,7 +276,7 @@ def build(cid):
     return p.im
 
 SCALE = {'yami': 0.9}
-IDS = ['ruri', 'chief', 'yoru', 'sora', 'yami', 'raika', 'lisa', 'neko', 'blue', 'purple', 'oz', 'serene', 'bada', 'nakhwa', 'mimi', 'queen', 'cat_cheese', 'cat_bam', 'cat_cloud']
+IDS = ['ruri', 'ruri_back', 'ruri_side', 'chief', 'yoru', 'sora', 'yami', 'raika', 'lisa', 'neko', 'blue', 'purple', 'oz', 'serene', 'bada', 'nakhwa', 'mimi', 'queen', 'cat_cheese', 'cat_bam', 'cat_cloud']
 if __name__ == '__main__':
     os.makedirs(DEST, exist_ok=True)
     for cid in sys.argv[1:] or IDS:                         # 인자를 주면 그 이미지만 생성

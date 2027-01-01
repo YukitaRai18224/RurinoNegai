@@ -19,5 +19,12 @@ const OUTFITS = {
   umbrella:      { name: '파란 우산',         slot: 'hand', price: 130, desc: '비 내리는 마을의 필수품' },
 };
 const OUTFIT_ORDER = Object.keys(OUTFITS);
-// 그리는 순서: back, tail 은 캐릭터 뒤, 나머지는 캐릭터 위
-const OUTFIT_BACK = ['back', 'tail'], OUTFIT_FRONT = ['neck', 'face', 'head', 'hand'];
+// 루리가 바라보는 방향(front 정면 / side 옆 / back 뒤)마다 장식을 겹쳐 그리는 방법. 왼쪽을 볼 때는 옆모습 전체를 좌우로 뒤집음
+// under: 루리 그림 뒤, over: 루리 그림 위에 그리는 슬롯(적힌 순서대로). 둘 다에 없는 슬롯(뒷모습의 얼굴)과 hide 의 장식은 그 방향에서 보이지 않음
+// own: 그 방향 전용 그림 assets/outfits/<id>_<방향>.png 이 있는 장식. 없으면 정면 그림을 쓰고, 뒷모습은 옆모습(없으면 정면) 그림을 좌우로 뒤집어 씀
+const OUTFIT_VIEWS = {
+  front: { under: ['back', 'tail'], over: ['neck', 'face', 'head', 'hand'], own: [], hide: [] },
+  side:  { under: ['tail'], over: ['back', 'neck', 'face', 'head', 'hand'], hide: [],
+           own: ['cat_ears', 'round_glasses', 'sunglasses', 'red_scarf', 'bow_tie', 'wings', 'umbrella', 'light_stick', 'stone_candy'] },
+  back:  { under: ['hand'], over: ['back', 'tail', 'neck', 'head'], hide: ['bow_tie'], own: ['cat_ears', 'red_scarf', 'wings', 'cat_tail'] },
+};
