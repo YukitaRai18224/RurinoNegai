@@ -8,7 +8,7 @@ canvas { display: block; width: 100vw; height: 100vh; }
 .pill.small { font-size: 13px; opacity: .85; }
 .pill.btn { pointer-events: auto; border: 0; cursor: pointer; margin-left: auto; font-size: 18px; }
 
-#banner { position: fixed; top: 22%; left: 0; right: 0; text-align: center; color: #fff; font-size: 34px; font-weight: 700; text-shadow: 0 2px 10px rgba(0,0,0,.7); opacity: 0; transition: opacity .6s; pointer-events: none; }
+#banner { position: fixed; top: 22%; left: 0; right: 0; width: max-content; max-width: 100%; margin: 0 auto; text-align: center; color: #fff; font-size: 34px; font-weight: 700; text-shadow: 0 2px 10px rgba(0,0,0,.7); opacity: 0; transition: opacity .6s; pointer-events: none; }
 #banner.show { opacity: 1; }
 /* 별을 주웠을 때의 메시지: 위쪽 정보 줄 바로 아래(다른 것과 겹치면 .top: 화면 맨 위)에 잠깐 뜸. 누름을 그대로 통과시켜서 떠 있는 동안에도 평소처럼 움직일 수 있음 */
 #star-msg { position: absolute; top: calc(100% + 8px); left: 0; right: 0; width: max-content; margin: 0 auto; padding: 7px 20px; border: 2px solid #ffc93c; border-radius: 999px; background: #fff7d6; color: #6a4700; font-size: 20px; font-weight: 700; line-height: 1.3; white-space: nowrap; box-shadow: 0 4px 18px rgba(255,200,60,.45); visibility: hidden; pointer-events: none; }
@@ -19,6 +19,7 @@ canvas { display: block; width: 100vw; height: 100vh; }
 #toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); background: rgba(20,24,40,.85); color: #fff; padding: 10px 18px; border-radius: 12px; font-size: 15px; opacity: 0; transition: opacity .3s; pointer-events: none; text-align: center; width: max-content; max-width: 90vw; }
 #toast.show { opacity: 1; }
 @media (pointer: coarse) and (max-width: 640px) { #toast { bottom: 180px; } #banner { top: max(27%, 225px); } }   /* 휴대폰에서는 방향 버튼 위, 여러 줄로 접힌 위쪽 버튼들 아래 */
+@media not all and (pointer: coarse) and (max-width: 640px) { body.sitting #toast:not(.up) { bottom: 118px; } }   /* 바위에 앉으면 나오는 하늘 버튼과 겹치지 않게 */
 #toast.up { bottom: auto; top: 30%; }   /* 대화 중에는 대화창에 가리지 않게 위쪽에 */
 
 #panel, #modal .box { background: #fffaf0; color: #333; border-radius: 16px; padding: 18px 22px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
@@ -140,9 +141,17 @@ body.concerting #hud, body.concerting #interact-hint, body.concerting #banner { 
 #pz-opts button:disabled { cursor: default; opacity: .5; } #pz-opts button.right { background: #4fae5a; opacity: 1; } #pz-opts button.wrong { background: #c0504d; opacity: 1; }
 .pill.btn#hud-hide { margin-left: 0; font-size: 14px; background: rgba(150,90,190,.9); }
 #hud-hide + #btn-inv { margin-left: auto; }
-#tut { position: fixed; left: 10px; width: min(330px, calc(100vw - 20px)); box-sizing: border-box; background: rgba(255,250,235,.96); color: #3a3040; border: 2px solid #ffd65a; border-radius: 14px; padding: 10px 14px; z-index: 3; box-shadow: 0 4px 16px rgba(0,0,0,.25); pointer-events: none; }
-#tut b { font-size: 15px; } #tut p { margin: 4px 0 6px; font-size: 14px; line-height: 1.5; }
-#tut-skip { pointer-events: auto; border: 0; background: #ddd2bd; color: #5a4a3a; border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+#tut { position: fixed; left: 10px; width: min(330px, calc(100vw - 20px)); box-sizing: border-box; background: rgba(255,250,235,.96); color: #3a3040; border: 2px solid #ffd65a; border-radius: 14px; padding: 9px 14px; z-index: 3; box-shadow: 0 4px 16px rgba(0,0,0,.25); pointer-events: none; }
+#tut b { font-size: 15px; } #tut p { margin: 4px 0 0; font-size: 14px; line-height: 1.5; }
+#tut-skip { pointer-events: auto; margin-left: 10px; vertical-align: 1px; border: 0; background: #ddd2bd; color: #5a4a3a; border-radius: 8px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+#tut.away { visibility: hidden; }   /* 별 메시지나 마을 이름이 카드 자리에 떠 있는 동안 */
+@media (max-width: 480px) { #tut { width: auto; right: 10px; } }
+@media (pointer: coarse) and (max-height: 700px) { #tut { padding: 6px 12px 7px; } #tut p { margin-top: 2px; font-size: 13px; line-height: 1.4; } }
+/* 가로로 든 휴대폰(.low 는 game.js 의 updateTut 가 붙임): 왼쪽 위는 방향 버튼을 가리므로 방향 버튼과 💬 버튼 사이에. 하늘 버튼과 알림은 카드 위로 올림 */
+#tut.low { left: 172px; right: 102px; bottom: 8px; width: auto; max-width: 460px; margin: 0 auto; }
+@media (pointer: coarse) and (max-width: 480px) and (max-height: 640px) { body.tut-on #toast:not(.up) { bottom: 118px; } }   /* 세로가 짧으면 알림이 내려온 루리를 덮지 않게 더 아래로 */
+body.tut-low #btn-sky { bottom: calc(var(--tut-up) + 6px); }
+body.tut-low #toast:not(.up) { bottom: calc(var(--tut-up) + 6px); } body.tut-low.sitting #toast:not(.up) { bottom: calc(var(--tut-up) + 52px); }
 #tut-modal { position: fixed; inset: 0; background: rgba(8,6,24,.6); display: flex; align-items: center; justify-content: center; z-index: 9; }
 #tut-modal .card { background: #fffaf0; color: #3a3040; border-radius: 18px; padding: 20px 24px; width: min(520px, 92vw); max-height: 92vh; overflow-y: auto; box-sizing: border-box; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5); line-height: 1.6; }
 #tut-modal h2 { margin: 0 0 10px; font-size: 21px; } #tut-mbody ul { text-align: left; margin: 0 0 10px; padding-left: 4px; list-style: none; } #tut-mbody li { margin: 5px 0; }

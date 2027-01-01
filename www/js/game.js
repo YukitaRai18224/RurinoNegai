@@ -260,7 +260,7 @@ function drawMap(vx, vy, vw, vh) {
 
 // ---------- 게임 상태 ----------
 const canvas = $('game'), ctx = canvas.getContext('2d');
-let region, map, player, camera = { x: 0, y: 0 }, fade = 0, fadeDir = 0, fadeCb = null;
+let region, map, player, camera = { x: 0, y: 0, y0: 0 }, fade = 0, fadeDir = 0, fadeCb = null;
 let particles = [], paused = false, time = 0, gateMsgAt = 0;
 const keys = {};
 let gateHold = null;        // 방금 나온 문. 이동 키를 한 번 떼거나 멀어질 때까지 막아 두어, 키를 누른 채로 두 마을을 끝없이 오가는 것을 방지
@@ -367,7 +367,6 @@ function fitStarMsg() {       // 지금 자리(정보 줄 바로 아래, .top �
   const busy = y => (inLine && foot > y && foot - SPRITE - 12 < y + h) || (b.classList.contains('show') && b.offsetTop + 6 < y + h && b.offsetTop + b.offsetHeight > y);
   const spots = [hud.bottom + 8, hud.top]; if (busy(spots[now]) && !busy(spots[1 - now])) m.classList.toggle('top');
 }
-const starMsgOnTut = () => { const m = $('star-msg'); return starMsgOn() && !m.classList.contains('top') && m.offsetLeft < 345; };      // 좁은 화면에서 튜토리얼 카드 자리에 떠 있는지
 function updateHud() {
   const t = totalStars();
   $('total-stars').textContent = t; $('coins').textContent = save.coins;
@@ -471,7 +470,7 @@ function blocked(px, py) {
   return false;
 }
 function update(dt) {
-  time += dt; if (starMsgOn()) fitStarMsg(); updateTut(dt); updatePetHover();
+  time += dt; if (starMsgOn()) fitStarMsg(); updateTut(dt); fitView(dt); updatePetHover();
   if (fadeDir) {
     fade += fadeDir * dt * 4;
     if (fade >= 1 && fadeDir > 0) { fade = 1; fadeDir = -1; fadeCb && fadeCb(); }
@@ -645,8 +644,8 @@ function render() {
   const W = canvas.width, H = canvas.height, z = canvas.dpr;
   const mw = map.w * TILE * z, mh = map.h * TILE * z;
   const cx = mw <= W ? (mw - W) / 2 : Math.max(0, Math.min(mw - W, player.x * z - W / 2));
-  const cy = mh <= H ? (mh - H) / 2 : Math.max(0, Math.min(mh - H, player.y * z - H / 2));
-  camera.x = cx / z; camera.y = cy / z;      // 화면 좌표 → 맵 좌표 변환용 (콩콩이 클릭)
+  const cy0 = mh <= H ? (mh - H) / 2 : Math.max(0, Math.min(mh - H, player.y * z - H / 2)), cy = cy0 - Math.round(viewShift * z);      // 소수점만큼 밀면 타일 사이에 줄이 보이므로 반올림
+  camera.x = cx / z; camera.y = cy / z; camera.y0 = cy0 / z;      // 화면 좌표 → 맵 좌표 변환용 (콩콩이 클릭), y0 은 밀기 전(fitView)
   ctx.fillStyle = '#0d1020'; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.translate(-cx, -cy); ctx.scale(z, z);
   drawMap(cx / z, cy / z, W / z, H / z);
@@ -808,7 +807,7 @@ function updateNearNpc() {
     else if (d < fd) { fd = d; bf = { f, i }; }
   });
   nearPet = false; nearFlower = nearRock = nearStone = nearFish = nearCat = null;
-  $('btn-sky').classList.toggle('hidden', !sit); $('btn-sky').textContent = gaze ? '👀 그만 보기' : '☁️ 하늘 바라보기';
+  $('btn-sky').classList.toggle('hidden', !sit); document.body.classList.toggle('sitting', !!sit); $('btn-sky').textContent = gaze ? '👀 그만 보기' : '☁️ 하늘 바라보기';
   if (sit) { nearNpc = null; nearFruit = null; nearFollower = null; $('interact-hint').textContent = gaze ? '👀 Space / E : 그만 보기 · 이동 : 일어나기' : '🪨 Space / E / 이동 : 일어나기'; $('interact-hint').classList.remove('hidden'); $('btn-act').classList.add('near'); return; }
   nearFruit = bf && (!best || fd < bd) ? bf : null;     // NPC와 나무가 둘 다 가까우면 더 가까운 쪽
   if (nearFruit) nearNpc = null;
@@ -1038,7 +1037,7 @@ function drawStone(s) {
 function sitRock(s) {
   tutEvent('sit');
   sit = { s, back: [player.x, player.y] }; player.dir = 'down'; player.x = (s.x + 0.5) * TILE; player.y = (s.y + 0.5) * TILE - 12;
-  for (const k in keys) keys[k] = false; toast('🪨 바위에 앉았어요. 쉬는 동안 시간이 빨리 흘러요 (이동하거나 Space로 일어나기)'); sfx(420, .12, 'sine'); updateNearNpc();
+  for (const k in keys) keys[k] = false; toast(`🪨 바위에 앉았어요. 쉬는 동안 시간이 빨리 흘러요 (${isTouch() ? '움직이면 일어나요' : '이동하거나 Space로 일어나기'})`); sfx(420, .12, 'sine'); updateNearNpc();
 }
 function standUp() { if (!sit) return; gaze = false; player.x = sit.back[0]; player.y = sit.back[1]; sit = null; updateNearNpc(); }
 // ---------- 하늘 바라보기 ----------
@@ -1386,15 +1385,17 @@ function drawFruitSpot(f, i) {
 }
 // ---------- 튜토리얼 진행 (단계 내용은 tutorial.js) ----------
 let tutTalk = null, tutAcc = 0, tutDone = 0;      // tutAcc: 이번 단계에서 쌓인 양, tutDone: '잘했어요' 표시가 남은 시간
+let tutBox = null, viewShift = 0;      // 안내 카드가 차지한 자리(화면 좌표)와, 루리가 거기에 가리지 않게 화면을 민 거리(px, + 면 루리가 아래로)
 const tutStep = () => typeof save.tut === 'number' ? TUTORIAL[save.tut] : null;
+const isTouch = () => matchMedia('(pointer: coarse)').matches;      // 방향 버튼이 나오는 기기인지 (style.css 와 같은 기준)
 const tutModalOpen = () => !$('tut-modal').classList.contains('hidden');
 function tutEvent(name, amount = 1) {
   const s = tutStep(); if (!s || tutDone > 0 || s.on !== name) return;
   if ((tutAcc += amount) >= (s.need || 1)) { tutDone = 1.1; sfx(1200, .15, 'triangle'); }
 }
 function updateTut(dt) {
-  const s = tutStep(), show = !!s && !concert && !gaze && !tutModalOpen() && !starMsgOnTut() && $('panel').classList.contains('hidden') && $('inv').classList.contains('hidden');
-  $('tut').classList.toggle('hidden', !show); if (!s) return;
+  const s = tutStep(), el = $('tut'), show = !!s && !concert && !gaze && !tutModalOpen() && $('panel').classList.contains('hidden') && $('inv').classList.contains('hidden');
+  el.classList.toggle('hidden', !show); if (!s) { if (tutBox) { tutBox = null; document.body.classList.remove('tut-on', 'tut-low'); } return; }
   if (tutDone > 0 && !dialogOpen() && (tutDone -= dt) <= 0) {
     tutDone = 0; tutAcc = 0;
     if (save.tut + 1 >= TUTORIAL.length) { save.tut = 'done'; persist(); return showTutModal('end'); }
@@ -1402,11 +1403,23 @@ function updateTut(dt) {
   }
   // 할 수 있는 대상이 없는 단계(다시 보기에서 별을 다 모은 경우 등)는 건너뜀
   if (s.target && !tutTarget()) { if (tutDone <= 0) tutDone = .01; return; }
-  const npc = s.target === 'npc' ? tutTarget() : null, touch = matchMedia('(pointer: coarse)').matches;
+  const npc = s.target === 'npc' ? tutTarget() : null, touch = isTouch();
   const text = tutDone > 0 ? '✅ 잘했어요!' : ((touch && s.touch) || s.key).replace('{npc}', npc ? NPCS[npc.id].name : '');
-  const top = Math.round($('hud').getBoundingClientRect().bottom + 8) + 'px';
+  const low = touch && innerWidth >= 560 && innerHeight <= 440 && !dialogOpen();      // 가로로 든 휴대폰에서는 아래쪽 가운데
+  const top = low ? 'auto' : Math.round($('hud').getBoundingClientRect().bottom + 8) + 'px';
   if ($('tut-text').textContent !== text) { $('tut-title').textContent = `${s.title} (${save.tut + 1}/${TUTORIAL.length})`; $('tut-text').textContent = text; }
-  if ($('tut').style.top !== top) $('tut').style.top = top;
+  if (el.style.top !== top) el.style.top = top;
+  el.classList.toggle('low', low); if (!show) return;
+  document.body.classList.add('tut-on'); document.body.classList.toggle('tut-low', low);
+  const r = el.getBoundingClientRect(), up = Math.round(innerHeight - r.top) + 'px', css = document.body.style;
+  if (low && css.getPropertyValue('--tut-up') !== up) css.setProperty('--tut-up', up);
+  el.classList.toggle('away', ['star-msg', 'banner'].some(id => { const q = $(id).getBoundingClientRect(); return $(id).classList.contains('show') && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top; }));
+  if (tutDone <= 0 && !dialogOpen()) tutBox = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, low };      // 대화 중이나 '잘했어요' 때 카드가 달라져도 화면이 들썩이지 않게 그대로 둠
+}
+function fitView(dt) {      // 안내 카드가 루리(이름, 옆의 노란 화살표까지)와 겹치면 화면을 위아래로 부드럽게 밀어서 카드 바깥에 보이게 함. 지도 끝에서도 마찬가지
+  const x = player.x - camera.x, foot = player.y + 14 - camera.y0; let want = 0;
+  if (tutBox && !concert && x + 34 > tutBox.left && x - 34 < tutBox.right) want = tutBox.low ? Math.min(0, Math.max(90, tutBox.top - 54) - foot) : Math.max(0, Math.min(innerHeight - 24, tutBox.bottom + 102) - foot);
+  viewShift += Math.max(-360 * dt, Math.min(360 * dt, want - viewShift));
 }
 function tutTarget() {
   const s = tutStep(); if (!s || !s.target) return null;
@@ -1423,7 +1436,8 @@ function drawTutTarget() {      // 대상 위의 ▼ 표시 + 멀리 있으면 �
   const t = tutTarget(); if (!t) return;
   const tx = (t.x + .5) * TILE, ty = (t.y + .5) * TILE, tri = () => { ctx.fillStyle = 'rgba(255,214,90,.98)'; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-9, -11); ctx.lineTo(-4, 0); ctx.lineTo(-9, 11); ctx.closePath(); ctx.fill(); ctx.stroke(); };
   ctx.save(); ctx.translate(tx, ty - TILE * (t.up || 1.25) + Math.sin(time * 5) * 5); ctx.rotate(Math.PI / 2); tri(); ctx.restore();
-  if (Math.hypot(tx - player.x, ty - player.y) < TILE * 2.5) return;
+  const sx = tx - camera.x, sy = ty - camera.y, covered = tutBox && sx > tutBox.left && sx < tutBox.right && sy > tutBox.top && sy < tutBox.bottom;
+  if (Math.hypot(tx - player.x, ty - player.y) < TILE * 2.5 && !covered) return;      // 가까워도 카드 뒤에 있으면 방향을 계속 알려 줌
   const a = Math.atan2(ty - player.y, tx - player.x);
   ctx.save(); ctx.translate(player.x + Math.cos(a) * 62, player.y - 10 + Math.sin(a) * 62); ctx.rotate(a); tri(); ctx.restore();
 }
